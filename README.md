@@ -80,9 +80,10 @@ server has to reach its own public address. If it can't, the page still opens on
 in links and feeds.
 
 **A domain leads to Porch alone.** Porch answers and ends every request for a proven domain while Kanboard is still
-loading plugins, so another plugin's own addresses and `jsonrpc.php` don't exist there, whichever plugin comes first. One
-case is out of its reach: a plugin that was loaded earlier and answers right then, before Kanboard has started. If you use
-one, let your proxy pass a visitor's domain only what Porch serves.
+loading plugins, so another plugin's own addresses and `jsonrpc.php` don't exist there, whichever plugin comes first. Plugins
+that load after Porch see a visit to Kanboard's start page instead of the visitor, and what they say while they load is
+thrown away. One case is out of its reach: a plugin that loads *before* Porch and answers right then, inside its
+`initialize()`. A plugin that has addresses of its own should answer from the router instead, as Kanboard does.
 
 **Set the application URL** in Kanboard's settings. That host always stays Kanboard's, whatever anyone claims.
 
@@ -115,7 +116,7 @@ Register it in `initialize()`. Without Porch nobody calls the hook, so nothing e
 ```php
 $this->hook->on('porch:kinds', fn (): array => [[
     'kind' => 'uptime',              // kept in the database, so never change it
-    'plugin' => 'Lookout',
+    'plugin' => 'Lookout',           // the plugin's folder. If it did not load, its pages say "not right now"
     'title' => t('Uptime'),
     'about' => t('What works and what does not.'),
     'answer' => fn (array $page, array $request): ?array => …,

@@ -3,6 +3,7 @@
 namespace Kanboard\Plugin\Porch\Model;
 
 use Kanboard\Core\Base;
+use RuntimeException;
 
 /** What a page can be. Plugins register theirs on the hook `porch:kinds`; the README describes the entry. */
 final class Kinds extends Base
@@ -11,8 +12,12 @@ final class Kinds extends Base
     public function all(): array
     {
         $kinds = [];
+        $loaded = isset($this->container['pluginLoader']) ? $this->pluginLoader->getPlugins() : null;
         foreach ($this->hook->getListeners('porch:kinds') as $listener) {
             foreach (is_callable($listener) ? $listener() : [] as $kind) {
+                if ($loaded !== null && !isset($loaded[$kind['plugin']])) {
+                    continue; // it registered this and then failed, so nobody knows what works
+                }
                 $kinds[$kind['kind']] = $kind;
             }
         }
@@ -25,7 +30,7 @@ final class Kinds extends Base
     {
         $kind = $this->all()[$page['kind']] ?? null;
 
-        return $kind === null ? null : $kind['answer']($page, $request);
+        return $kind === null ? throw new RuntimeException('The plugin behind this page is not there.') : $kind['answer']($page, $request);
     }
 
     /** What visitors may add to this path, out of everything they sent. @return array<string, string> */

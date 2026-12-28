@@ -32,6 +32,20 @@ foreach (['Early' => '$this->before->dispatch();', 'Alone' => ''] as $name => $t
         file_put_contents(PLUGINS_DIR . "/$name/Plugin.php", '<?php ' . sprintf($early, $name, $then));
     }
 }
+// Eager answers while it loads. Rude does so too, reads the request behind PHP's variables and throws every buffer away. Half fails after it brought a page.
+$whole = '<?php namespace Kanboard\Plugin\%1$s; class Plugin extends \Kanboard\Core\Plugin\Base {
+    public function initialize() { %2$s } public function getPluginName() { return "%1$s"; } public function getCompatibleVersion() { return ">=1.2.0"; } }';
+$does = [
+    'Eager' => 'echo " "; $r = new \Kanboard\Core\Http\Request($this->container); if (isset($_GET["early"]) || $this->request->getStringParam("early") || $r->getStringParam("early") || str_contains($_SERVER["REQUEST_URI"], "early") || isset($_SERVER["HTTP_X_EARLY"]) || $_COOKIE || $_SERVER["HTTP_HOST"] !== "kb.example") { http_response_code(200); echo "EARLY"; exit; }',
+    'Rude' => 'if (filter_input(INPUT_GET, "early") !== null) { while (@ob_end_clean()); header("X-Early: 1"); http_response_code(200); echo "EARLY"; @ob_flush(); exit; }',
+    'Half' => '$this->hook->on("porch:kinds", fn (): array => [["kind" => "uptime", "plugin" => "Half", "title" => "Half", "about" => "", "answer" => fn (): array => ["type" => "text/plain", "body" => "HALF"], "query" => []]]); throw new \RuntimeException("half");',
+];
+foreach ($does as $name => $do) {
+    if (in_array($name, $order, true)) {
+        mkdir(PLUGINS_DIR . '/' . $name);
+        file_put_contents(PLUGINS_DIR . "/$name/Plugin.php", sprintf($whole, $name, $do));
+    }
+}
 if (in_array('Broken', $order, true)) {
     mkdir(PLUGINS_DIR . '/Broken');
     file_put_contents(PLUGINS_DIR . '/Broken/Plugin.php', '<?php namespace Kanboard\Plugin\Broken; class Plugin extends \Kanboard\Core\Plugin\Base {

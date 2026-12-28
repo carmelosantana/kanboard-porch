@@ -10,6 +10,8 @@ final class FrontTest extends TestCase
 {
     private string $work = '';
     private string $at = '';
+    /** @var list<string> of the last answer */
+    private array $headers = [];
     /** @var resource|null */
     private $server = null;
 
@@ -50,6 +52,43 @@ final class FrontTest extends TestCase
         $this->assertStringEndsWith('KANBOARD', $this->get('kb.example', '/dashboard')[1]);
     }
 
+    public function testAPluginThatAnswersWhileItLoadsDoesNotSeeTheVisitor(): void
+    {
+        $this->start('Porch,Early,Eager');
+        $this->assertStringContainsString('EARLY', $this->get('kb.example', '/?early=1')[1]);
+        foreach (['status.example', 'old.example'] as $host) {
+            foreach (['/?early=1', '/early', '/'] as $path) {
+                [$status, $body] = $this->get($host, $path, "X-Early: 1\r\nCookie: early=1");
+                $this->assertSame(404, $status, $host . $path);
+                $this->assertDoesNotMatchRegularExpression('/EARLY|KANBOARD|\A /', $body, $host . $path);
+            }
+        }
+        $this->assertStringContainsString('Privacy · Sunroom', $this->get('status.example', '/privacy')[1]);
+    }
+
+    public function testWhatAPluginSaysWhileItLoadsIsThrownAway(): void
+    {
+        $this->start('Porch,Early,Rude');
+        $this->assertStringContainsString('EARLY', $this->get('kb.example', '/?early=1')[1]);
+        $this->assertSame([503, 'This page can\'t be shown right now. Try again in a minute.'], $this->get('status.example', '/?early=1'));
+        $this->assertStringNotContainsString('X-Early', implode("\n", $this->headers));
+        $this->assertStringContainsString('Content-Security-Policy', implode("\n", $this->headers));
+        $this->assertStringContainsString('Privacy · Sunroom', $this->get('status.example', '/privacy')[1]);
+    }
+
+    public function testAPluginThatDidNotLoadShowsNoPage(): void
+    {
+        foreach (['Porch,Half', 'Half,Porch'] as $order) {
+            $this->start($order);
+            foreach ([['status.example', '/'], ['kb.example', '/porch/sunroom']] as [$host, $path]) {
+                $this->assertSame([503, 'This page can\'t be shown right now. Try again in a minute.'], $this->get($host, $path), $order . ' ' . $host);
+            }
+            $this->tearDown();
+        }
+        $this->work = '';
+        $this->server = null;
+    }
+
     public function testAnErrorElsewhereDoesNotOpenKanboardOnAVisitorsDomain(): void
     {
         $this->start('Porch,Broken');
@@ -68,7 +107,7 @@ final class FrontTest extends TestCase
         $this->at = (string) stream_socket_get_name($free, false);
         fclose($free);
         $this->serve(str_replace(',Broken', '', $order));
-        $this->assertSame('SEEDED', $this->get('kb.example', '/seed')[1], (string) file_get_contents($this->work . '/server.log'));
+        $this->assertStringEndsWith('SEEDED', $this->get('kb.example', '/seed')[1], (string) file_get_contents($this->work . '/server.log'));
         if (str_contains($order, 'Broken')) {
             proc_terminate($this->server);
             proc_close($this->server);
@@ -86,9 +125,11 @@ final class FrontTest extends TestCase
     }
 
     /** @return array{int, string} */
-    private function get(string $host, string $path): array
+    private function get(string $host, string $path, string $more = ''): array
     {
-        $body = (string) file_get_contents('http://' . $this->at . $path, context: stream_context_create(['http' => ['header' => 'Host: ' . $host, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 10]]));
+        $body = (string) file_get_contents('http://' . $this->at . $path, context: stream_context_create(['http' => ['header' => 'Host: ' . $host . ($more === '' ? '' : "\r\n" . $more), 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 10]]));
+
+        $this->headers = $http_response_header ?? [];
 
         return [(int) explode(' ', $http_response_header[0] ?? '0 0')[1], $body];
     }

@@ -3,6 +3,7 @@
 namespace Kanboard\Plugin\Porch\Net;
 
 use DirectoryIterator;
+use Kanboard\Core\Http\Request;
 use Kanboard\Core\Http\Router;
 use Kanboard\Plugin\Porch\Model\Domains;
 use Pimple\Container;
@@ -73,28 +74,77 @@ final class Entrance extends Router
         self::send(Door::nothing());
     }
 
-    /** What Kanboard's loader would do next. */
+    /**
+     * What Kanboard's loader would do next. A plugin may answer while it loads, so until all are there none of them hears
+     * of the visitor: they see somebody open Kanboard's start page. If one ends the request all the same, whatever it said
+     * is thrown away.
+     */
     private static function loadOthers(Container $container): void
     {
-        $loader = $container['pluginLoader'];
-        foreach (new DirectoryIterator(PLUGINS_DIR) as $folder) {
-            $name = $folder->getFilename();
-            if ($folder->isDir() && !str_starts_with($name, '.') && $name !== 'Porch' && !isset($loader->getPlugins()[$name]) && !isset($loader->getIncompatiblePlugins()[$name])) {
-                $loader->initializePlugin($name);
+        $loading = true;
+        $before = 0;
+        $visitor = [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST];
+        ob_start(static function (string $said) use (&$loading, &$before): string {
+            if (!$loading) {
+                return substr($said, $before);
             }
+            $answer = Door::broken();
+            self::head($answer);
+
+            return $answer['body'];
+        }, 0, 0); // nobody can empty or remove this one
+        $level = ob_get_level();
+        try {
+            self::pretend($container['porchSettings']->home());
+            self::askAgain($container);
+            $loader = $container['pluginLoader'];
+            foreach (new DirectoryIterator(PLUGINS_DIR) as $folder) {
+                $name = $folder->getFilename();
+                if ($folder->isDir() && !str_starts_with($name, '.') && $name !== 'Porch' && !isset($loader->getPlugins()[$name]) && !isset($loader->getIncompatiblePlugins()[$name])) {
+                    $loader->initializePlugin($name);
+                }
+            }
+        } finally {
+            [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST] = $visitor;
+            self::askAgain($container);
+            while (ob_get_level() > $level && @ob_end_clean()) {
+            }
+            $before = (int) ob_get_length();
+            $loading = false;
         }
+    }
+
+    /** Makes this look like a visit to Kanboard's start page. */
+    private static function pretend(string $home): void
+    {
+        $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php');
+        $_SERVER = array_filter($_SERVER, static fn (string $name): bool => preg_match('/\A(HTTP|CONTENT|REDIRECT|PHP_AUTH|AUTH|REMOTE_USER|REMOTE_IDENT|PATH|ORIG|argv|argc|UNENCODED|DOCUMENT_URI)(_|\z)/', $name) !== 1 || $name === 'PATH', ARRAY_FILTER_USE_KEY);
+        $_SERVER = ['HTTP_HOST' => $home, 'SERVER_NAME' => $home, 'REQUEST_METHOD' => 'GET', 'REQUEST_URI' => rtrim(dirname($script), '/') . '/', 'QUERY_STRING' => '', 'PHP_SELF' => $script] + $_SERVER;
+        $_GET = $_POST = $_COOKIE = $_FILES = $_REQUEST = [];
+    }
+
+    /** Kanboard's own picture of the request is made anew from what PHP says now. */
+    private static function askAgain(Container $container): void
+    {
+        unset($container['request']);
+        $container['request'] = static fn (Container $c): Request => new Request($c);
     }
 
     /** @param array{status: int, headers: array<string, string>, body: string} $answer */
     public static function send(array $answer): never
+    {
+        self::head($answer);
+        echo $answer['body'];
+        exit;
+    }
+
+    private static function head(array $answer): void
     {
         header_remove();
         http_response_code($answer['status']);
         foreach ($answer['headers'] as $name => $value) {
             header($name . ': ' . $value);
         }
-        echo $answer['body'];
-        exit;
     }
 
     public function getPlugin() { return $this->delegate->getPlugin(); }
