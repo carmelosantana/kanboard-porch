@@ -25,6 +25,12 @@ final class Kinds extends Base
         return $kinds;
     }
 
+    /** Whether the plugin behind this page is there and loaded. */
+    public function isThere(array $page): bool
+    {
+        return isset($this->all()[$page['kind']]);
+    }
+
     /** What the page shows at this path, or null for "there is nothing here". */
     public function answer(array $page, array $request): ?array
     {

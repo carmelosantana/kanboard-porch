@@ -83,6 +83,28 @@ final class DoorTest extends PorchTestCase
         $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom?utm_source=y')['body'], 'so a link from a newsletter costs nothing');
     }
 
+    public function testWhatWasKeptGoesWithThePluginThatMadeIt(): void
+    {
+        $this->live($this->managed());
+        $this->assertSame('All good.', $this->visit('https://kb.example/porch/sunroom')['body']);
+        $loader = new class {
+            public array $plugins = [];
+
+            public function getPlugins(): array
+            {
+                return $this->plugins;
+            }
+        };
+        $this->container['pluginLoader'] = $loader;
+        foreach ([0, 16, 3601] as $age) {
+            $this->now = self::NOW + $age;
+            $this->assertSame(503, $this->visit('https://kb.example/porch/sunroom')['status'], "after $age seconds");
+        }
+        $this->assertSame(200, $this->visit('https://kb.example/porch/sunroom/privacy')['status'], 'this one is Porch\'s own');
+        $loader->plugins = ['Lookout' => true];
+        $this->assertSame('All good.', $this->visit('https://kb.example/porch/sunroom')['body']);
+    }
+
     public function testPathsThatLookAlikeAreKeptApart(): void
     {
         $this->live($this->managed());

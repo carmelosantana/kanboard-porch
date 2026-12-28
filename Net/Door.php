@@ -86,6 +86,9 @@ final class Door extends Base
 
     private function get(array $page, string $base, string $path, array $server, array $query): array
     {
+        if (!$this->porchKinds->isThere($page) && !in_array($path, ['/accent', '/privacy'], true)) {
+            return self::broken(); // nor what was kept of it, because nobody knows whether it is still true
+        }
         $now = ($this->porchClock)();
         $query = $this->porchKinds->query($page, $path, $query);
         $keep = $query === [] && strlen($path) <= 100; // an answer to somebody's own question is not kept
