@@ -1,0 +1,19 @@
+{
+    "name": "Porch",
+    "description": "Public pages for your projects, on your own domain. Other plugins decide what is on them.",
+    "version": "0.1.0",
+    "author": "Carmelo Santana",
+    "license": "MIT",
+    "homepage": "https://github.com/carmelosantana/kanboard-porch",
+    "kanboard_version": ">=1.2.47",
+    "php_version": ">=8.4",
+    "requires": [
+        {"plugin": "Harbor", "min_version": "2.10.0", "reason": "Its settings kit draws the manager's pages."}
+    ],
+    "recommends": [
+        {"plugin": "Lookout", "min_version": "1.1.0", "reason": "Publishes uptime pages."},
+        {"plugin": "Footfall", "min_version": "1.2.0", "reason": "Counts visits to each page, without cookies."},
+        {"plugin": "Foreman", "min_version": "1.2.1", "reason": "Notices by itself when a domain is ready."},
+        {"plugin": "McpServer", "min_version": "0.8.0", "reason": "Lets agents work on public pages. Older versions hide these tools."}
+    ]
+}

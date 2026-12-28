@@ -1,0 +1,82 @@
+/* What every public page shares: colours, type, the head, text pages, forms. A kind adds its own file after this one.
+   --accent comes from the page's setting. It is only ever decoration, because nobody checked its contrast. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fcfbf6, #12211e);
+  --ink: light-dark(#182e27, #f3f1e6);
+  --muted: light-dark(#53605a, #b3c2bc);
+  --line: light-dark(#d5d9cd, #3d4c47);
+  --wash: light-dark(#eff1e8, #1e312c);
+  --link: light-dark(#1f5b45, #a8d8b9);
+  --bad: light-dark(#a93620, #ff9f86);
+  --plan: light-dark(#345888, #b0d4ff);
+  --accent: light-dark(#1f5b45, #a8d8b9);
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Liberation Serif', serif;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html { border-top: 6px solid var(--accent); background: var(--paper) }
+body { width: min(1040px, 100% - 40px); margin: 0 auto; color: var(--ink); font: 16px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+:is(h1, h2, h3, h4, p, ol, ul) { margin: 0 }
+h1, h2, .pp-name { font-family: var(--serif); font-weight: 500; letter-spacing: -.02em; line-height: 1.1; text-wrap: balance }
+h1 { font-size: clamp(2.3rem, 5.2vw, 3.9rem); line-height: 1.04 }
+h2 { font-size: 1.7rem }
+h3, h4, b { font-weight: 650 }
+h3, h4 { font-size: 1.1rem }
+p { text-wrap: pretty }
+small { color: var(--muted); font-size: .9rem }
+svg { flex: none; vertical-align: -.25em }
+a { color: var(--link); font-weight: 600; text-underline-offset: 4px; text-decoration-thickness: 1px }
+a:not(:hover, .pp-text p a) { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent) }
+:focus-visible { outline: 3px solid var(--plan); outline-offset: 3px; border-radius: 4px }
+.pp-skip:not(:focus) , .pp-quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.pp-skip { display: inline-block; padding: 10px 0 }
+
+.pp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding: 18px 0; border-bottom: 1px solid var(--line) }
+.pp-name { color: var(--ink); font-size: 1.7rem; font-weight: 600; text-decoration: none; padding: 6px 0 }
+.pp-head nav { display: flex; align-items: center; gap: 8px 24px; white-space: nowrap; overflow-wrap: normal }
+.pp-head nav a:not(.pp-button) { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; text-decoration: none }
+.pp-head nav a:not(.pp-button):hover { text-decoration: underline }
+.pp-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 18px; border: 1px solid var(--ink); border-radius: 9px; background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer }
+.pp-button:hover { box-shadow: 0 0 0 3px var(--line) }
+.pp-button:disabled { opacity: .7; cursor: wait }
+.pp-button.quiet { background: none; color: var(--ink); border-color: var(--muted) }
+
+.pp-text { max-width: 680px; margin: 0 auto; padding: 32px 0 56px; min-height: 60vh }
+.pp-text > * + * { margin-top: 16px }
+.pp-text h1 { font-size: clamp(2.1rem, 5vw, 3.2rem) }
+.pp-text h2 { margin-top: 40px }
+.pp-alert { padding: 16px 20px; border: 2px solid var(--bad); border-radius: 10px; background: color-mix(in srgb, var(--bad) 8%, var(--paper)) }
+.pp-alert b { font-size: 1.1rem }
+
+.pp-form label { display: block; margin-top: 24px; font-weight: 650 }
+.pp-form label span { color: var(--muted); font-weight: 400 }
+.pp-form p { color: var(--muted); font-size: .95rem }
+.pp-form :is(select, input, textarea) { width: 100%; min-height: 46px; margin-top: 7px; padding: 10px 12px; border: 1px solid var(--muted); border-radius: 7px; background: var(--paper); color: var(--ink); font: inherit }
+.pp-form textarea { resize: vertical }
+.pp-form [aria-invalid] { border: 2px solid var(--bad) }
+.pp-form .pp-wrong { margin-top: 6px; color: var(--bad); font-weight: 600 }
+.pp-form .pp-button { margin: 28px 0 14px }
+
+.pp-end, .pp-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; color: var(--muted); font-size: .95rem }
+.pp-end { padding: 28px 0 0; border-top: 1px solid var(--line) }
+.pp-foot { padding: 8px 0 40px }
+.pp-foot:not(.pp-end + *) { border-top: 1px solid var(--line); padding-top: 28px }
+:is(.pp-end, .pp-foot) a { display: inline-block; padding: 4px 0 }
+
+@media (max-width: 640px) {
+  .pp-head { padding: 10px 0 14px }
+  .pp-head nav { width: 100%; justify-content: space-between; gap: 8px 10px }
+  .pp-head .pp-button { padding: 8px 12px }
+  h2 { font-size: 1.5rem }
+  .pp-text { padding: 20px 0 40px }
+}
+@media (max-width: 350px) {
+  .pp-head nav { gap: 6px 10px; font-size: .9rem }
+  .pp-head nav svg { display: none }
+}
+@media print {
+  :root { color-scheme: light }
+  body { width: 100%; font-size: 10.5pt; print-color-adjust: exact }
+  .pp-head nav, .pp-skip { display: none }
+}

@@ -1,0 +1,47 @@
+<?php
+
+namespace Kanboard\Plugin\Porch\Model;
+
+use Kanboard\Core\Base;
+
+/** What a page can be. Plugins register theirs on the hook `porch:kinds`; the README describes the entry. */
+final class Kinds extends Base
+{
+    /** @return array<string, array> */
+    public function all(): array
+    {
+        $kinds = [];
+        foreach ($this->hook->getListeners('porch:kinds') as $listener) {
+            foreach (is_callable($listener) ? $listener() : [] as $kind) {
+                $kinds[$kind['kind']] = $kind;
+            }
+        }
+
+        return $kinds;
+    }
+
+    /** What the page shows at this path, or null for "there is nothing here". */
+    public function answer(array $page, array $request): ?array
+    {
+        $kind = $this->all()[$page['kind']] ?? null;
+
+        return $kind === null ? null : $kind['answer']($page, $request);
+    }
+
+    /** @return ?string why this page can't be shown yet */
+    public function refusal(array $page): ?string
+    {
+        $kind = $this->all()[$page['kind']] ?? null;
+
+        return $kind === null ? e('The plugin behind this page is not installed.') : (isset($kind['ready']) ? $kind['ready']($page) : null);
+    }
+
+    /** @param string $what created, published, unpublished, moved or removed */
+    public function tell(array $page, string $what): void
+    {
+        $kind = $this->all()[$page['kind']] ?? null;
+        if (isset($kind['changed'])) {
+            $kind['changed']($page, $what);
+        }
+    }
+}

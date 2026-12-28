@@ -1,0 +1,93 @@
+{
+    "plugin": "Porch",
+    "version": "0.1.0",
+    "tools": [
+        {
+            "name": "porch_read",
+            "title": "Porch public pages",
+            "description": "Read the public pages of a Kanboard project, which Porch shows to visitors without a login. list returns them with the kinds of page that are installed. get returns one with its address, whether it is a draft or live, whether visits are counted, and its domains with the DNS records each still needs. What is on a page is decided by its kind, so for an uptime page use Lookout's tools. Any project member may call it.",
+            "profiles": ["full", "admin"],
+            "annotations": {"readOnlyHint": true},
+            "readTokens": true,
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1},
+                "page_id": {"type": "integer", "minimum": 1}
+            },
+            "actions": [
+                {"name": "list", "handler": "listPages", "params": {"required": ["project_id"], "optional": []}, "errors": []},
+                {"name": "get", "handler": "getPage", "params": {"required": ["page_id"], "optional": []}, "errors": []}
+            ]
+        },
+        {
+            "name": "porch_pages",
+            "title": "Porch page drafts",
+            "description": "Create a public page in Porch for a Kanboard project, or update its name, introduction, address, colour and settings. create makes a draft nobody outside can open; list the kinds in porch_read first. update on a live page changes what visitors see right away, so ask the project before you do that. Both need a project manager, and an administrator can keep live pages for people.",
+            "profiles": ["full", "admin"],
+            "annotations": {"readOnlyHint": false},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1},
+                "page_id": {"type": "integer", "minimum": 1},
+                "kind": {"type": "string", "maxLength": 24, "description": "As listed by porch_read, for example uptime."},
+                "title": {"type": "string", "maxLength": 80},
+                "slug": {"type": "string", "maxLength": 63, "description": "The last part of the address: small letters, digits and hyphens. Left out, it is made from the title."},
+                "intro": {"type": "string", "maxLength": 400, "description": "One or two sentences for visitors who don't know the project."},
+                "home": {"type": "string", "maxLength": 500, "description": "The website the page belongs to, such as https://example.com."},
+                "accent": {"type": "string", "description": "A colour such as #2f6f4f, or empty."},
+                "indexed": {"type": "boolean", "description": "Whether search engines may list it."},
+                "counts": {"type": "boolean", "description": "Whether Footfall counts visits, where it is installed."}
+            },
+            "actions": [
+                {"name": "create", "handler": "createPage", "params": {"required": ["project_id", "kind", "title"], "optional": ["slug"]}, "errors": []},
+                {"name": "update", "handler": "updatePage", "params": {"required": ["page_id"], "optional": ["title", "intro", "slug", "home", "accent", "indexed", "counts"]}, "errors": []}
+            ]
+        },
+        {
+            "name": "porch_publish",
+            "title": "Porch publishing",
+            "description": "Publish a Porch page, so anyone on the internet can open it without a login, or unpublish it, which hides it at once and keeps everything on it. Publish only when a person of the project asked for it, and read the page with its kind's tools first. Both need a project manager, and an administrator must not have kept publishing for people. The answer holds the public address.",
+            "profiles": ["full", "admin"],
+            "annotations": {"readOnlyHint": false, "destructiveHint": true},
+            "confirm": "page_id",
+            "argumentSchemas": {
+                "page_id": {"type": "integer", "minimum": 1}
+            },
+            "actions": [
+                {"name": "publish", "handler": "publishPage", "params": {"required": ["page_id"], "optional": []}, "errors": []},
+                {"name": "unpublish", "handler": "unpublishPage", "params": {"required": ["page_id"], "optional": []}, "errors": []}
+            ]
+        },
+        {
+            "name": "porch_domains",
+            "title": "Porch page domains",
+            "description": "Give a Porch page a domain of its own, such as status.example.com. add answers with two DNS records the owner of the domain has to enter: one proves the domain is theirs, one points it here. check looks for the proof right away; Porch also looks by itself for a week. Both need a project manager. To take a page off a domain, use remove_domain in porch_removal.",
+            "profiles": ["full", "admin"],
+            "annotations": {"readOnlyHint": false},
+            "argumentSchemas": {
+                "page_id": {"type": "integer", "minimum": 1},
+                "domain_id": {"type": "integer", "minimum": 1},
+                "host": {"type": "string", "maxLength": 253, "description": "Only the name, without https:// or a slash."}
+            },
+            "actions": [
+                {"name": "add", "handler": "addDomain", "params": {"required": ["page_id", "host"], "optional": []}, "errors": []},
+                {"name": "check", "handler": "checkDomain", "params": {"required": ["domain_id"], "optional": []}, "errors": []}
+            ]
+        },
+        {
+            "name": "porch_removal",
+            "title": "Porch page removal",
+            "description": "Remove a public page from Porch for good, with its address, its settings and what its kind keeps for it. There is no undo, and to hide a page and keep it, unpublish it in porch_publish. remove_domain only takes the page off one of its domains, which then shows nothing. Needs a project manager, and for a live page an administrator must not have kept publishing for people.",
+            "profiles": ["full", "admin"],
+            "annotations": {"readOnlyHint": false, "destructiveHint": true},
+            "confirm": "page_id",
+            "argumentSchemas": {
+                "page_id": {"type": "integer", "minimum": 1},
+                "domain_id": {"type": "integer", "minimum": 1}
+            },
+            "actions": [
+                {"name": "remove", "handler": "removePage", "params": {"required": ["page_id"], "optional": []}, "errors": []},
+                {"name": "remove_domain", "handler": "removeDomain", "params": {"required": ["page_id", "domain_id"], "optional": []}, "errors": []}
+            ]
+        }
+    ],
+    "errors": {}
+}
