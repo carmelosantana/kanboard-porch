@@ -60,8 +60,8 @@ final class Door extends Base
     private function respond(?array $domain, string $dir, string $path, string $method, array $server, array $query, callable $read): array
     {
         if ($domain !== null) {
-            if ($path === Domains::PROOF) {
-                return self::plain(200, $this->porchDomains->proof((string) $domain['held']));
+            if (preg_match('~\A' . Domains::PROOF . '([0-9a-f]{32})\z~', $path, $asked) === 1) {
+                return self::plain(200, $this->porchDomains->proof((string) $domain['held'], $asked[1]));
             }
             [$page, $base] = [$domain['page_id'] === null ? null : $this->porchPages->find((int) $domain['page_id']), $dir];
         } else {
@@ -139,7 +139,7 @@ final class Door extends Base
     {
         return [
             'method' => $method, 'path' => $path, 'query' => $query, 'base' => $base, 'address' => $this->porchPages->address($page), 'body' => $body,
-            'type' => (string) ($server['CONTENT_TYPE'] ?? ''), 'ip' => $method === 'POST' ? $this->porchVisits->ip($server) : '',
+            'type' => $method === 'POST' ? (string) ($server['CONTENT_TYPE'] ?? '') : '', 'ip' => $method === 'POST' ? $this->porchVisits->ip($server) : '',
         ];
     }
 
@@ -239,12 +239,12 @@ final class Door extends Base
         return $scheme . '://' . strtolower(rtrim($part[2], '.')) . ':' . (int) ($part[3] ?? ($scheme === 'https' ? 443 : 80));
     }
 
-    private static function nothing(): array
+    public static function nothing(): array
     {
         return self::plain(404, 'There is no page here.');
     }
 
-    private static function broken(): array
+    public static function broken(): array
     {
         return self::plain(503, 'This page can\'t be shown right now. Try again in a minute.', ['Retry-After' => '30']);
     }

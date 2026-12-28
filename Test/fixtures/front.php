@@ -1,0 +1,62 @@
+<?php
+
+/**
+ * Kanboard's index.php and jsonrpc.php for PHP's own web server, with an empty data folder and plugins loaded in the
+ * order the test wants. ORDER is a list such as Early,Porch and WORK is a folder that may be filled.
+ */
+
+[$work, $order] = [(string) getenv('WORK'), explode(',', (string) getenv('ORDER'))];
+$_SERVER['SCRIPT_NAME'] = str_starts_with((string) $_SERVER['REQUEST_URI'], '/jsonrpc.php') ? '/jsonrpc.php' : '/index.php';
+define('DATA_DIR', $work);
+define('PLUGINS_DIR', $work . '/plugins-' . bin2hex(random_bytes(6)));
+define('DB_DRIVER', 'sqlite');
+define('DB_FILENAME', $work . '/front-db.sqlite');
+define('LOG_DRIVER', 'file');
+define('LOG_FILE', $work . '/front.log');
+mkdir(PLUGINS_DIR);
+
+require getcwd() . '/app/common.php'; // the folder is new for each request and empty, so none is loaded
+
+$early = 'namespace Kanboard\Plugin\%1$s; class Plugin extends \Kanboard\Core\Plugin\Base {
+    public function initialize() { $c = $this->container; $before = $c["router"]; unset($c["router"]);
+        $this->hook->on("porch:kinds", fn (): array => [["kind" => "uptime", "plugin" => "%1$s", "title" => "Uptime", "about" => "", "answer" => fn (): ?array => null, "query" => []]]);
+        $c["router"] = new class($c, $before) extends \Kanboard\Core\Http\Router {
+            public function __construct($c, private $before) { parent::__construct($c); }
+            public function dispatch() { if (isset($_GET["early"])) { echo "EARLY"; exit; } %2$s }
+        }; }
+    public function getPluginName() { return "%1$s"; }
+    public function getCompatibleVersion() { return ">=1.2.0"; } }';
+foreach (['Early' => '$this->before->dispatch();', 'Alone' => ''] as $name => $then) {
+    if (in_array($name, $order, true)) {
+        mkdir(PLUGINS_DIR . '/' . $name);
+        file_put_contents(PLUGINS_DIR . "/$name/Plugin.php", '<?php ' . sprintf($early, $name, $then));
+    }
+}
+if (in_array('Broken', $order, true)) {
+    mkdir(PLUGINS_DIR . '/Broken');
+    file_put_contents(PLUGINS_DIR . '/Broken/Plugin.php', '<?php namespace Kanboard\Plugin\Broken; class Plugin extends \Kanboard\Core\Plugin\Base {
+        public function initialize() { throw new \TypeError("broken"); } public function getCompatibleVersion() { return ">=1.2.0"; } }');
+}
+symlink(dirname(__DIR__, 2), PLUGINS_DIR . '/Porch');
+
+try {
+    foreach ($order as $name) {
+        $container['pluginLoader']->initializePlugin($name);
+    }
+} catch (Error $e) {
+    exit('KANBOARD FAILED');
+}
+if ($_SERVER['REQUEST_URI'] === '/seed') {
+    $container['configModel']->save(['application_url' => 'http://kb.example/']);
+    $project = $container['projectModel']->create(['name' => 'Sunroom']);
+    $page = (int) $container['db']->table('porch_pages')->persist(['project_id' => $project, 'kind' => 'uptime', 'slug' => 'sunroom', 'title' => 'Sunroom', 'intro' => '', 'published_at' => 1, 'created_by' => 1, 'created_at' => 1]);
+    foreach (['status.example' => $page, 'old.example' => null] as $host => $of) {
+        $container['db']->table('porch_domains')->insert(['project_id' => $project, 'page_id' => $of, 'host' => $host, 'held' => $host, 'token' => 'x', 'created_at' => 1]);
+    }
+    exit($page > 0 ? 'SEEDED' : 'NO PAGE');
+}
+if ($_SERVER['SCRIPT_NAME'] === '/index.php') {
+    $container['router']->dispatch();
+    $container['dispatcher']->dispatch(new Symfony\Contracts\EventDispatcher\Event, 'app.bootstrap');
+}
+echo 'KANBOARD';

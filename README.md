@@ -73,9 +73,16 @@ Traefik hears of a domain only once it points here, because Let's Encrypt locks 
 Both addresses with their key are in the settings. *Dokploy* uses Traefik: do the same in its Traefik settings, or add each
 domain to the application by hand.
 
-**Asking a domain.** Porch opens `/.well-known/porch` on a proven domain, on ports 443 and 80, at public addresses or the
-ones "Where domains point" leads to. So this server has to reach its own public address. If it can't, the page still opens
-on the domain, but keeps its first address in links and feeds.
+**Asking a domain.** Porch opens `/porch/-/here/<question>` on a proven domain, on ports 443 and 80, at public
+addresses or the ones "Where domains point" leads to. The question is new each time and only this server knows the
+answer. The right one means that requests for the domain get here, directly or passed on by whoever runs it. So this
+server has to reach its own public address. If it can't, the page still opens on the domain, but keeps its first address
+in links and feeds.
+
+**A domain leads to Porch alone.** Porch answers and ends every request for a proven domain while Kanboard is still
+loading plugins, so another plugin's own addresses and `jsonrpc.php` don't exist there, whichever plugin comes first. One
+case is out of its reach: a plugin that was loaded earlier and answers right then, before Kanboard has started. If you use
+one, let your proxy pass a visitor's domain only what Porch serves.
 
 **Set the application URL** in Kanboard's settings. That host always stays Kanboard's, whatever anyone claims.
 

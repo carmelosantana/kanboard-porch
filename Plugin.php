@@ -9,7 +9,6 @@ use Kanboard\Plugin\Agents\Model\AgentTable;
 use Kanboard\Plugin\Porch\Api\Procedures;
 use Kanboard\Plugin\Porch\Api\Tools;
 use Kanboard\Plugin\Porch\Helper\PorchHelper;
-use Kanboard\Plugin\Porch\Model\Domains;
 use Kanboard\Plugin\Porch\Net\Dns;
 use Kanboard\Plugin\Porch\Net\Door;
 use Kanboard\Plugin\Porch\Net\Entrance;
@@ -31,7 +30,6 @@ class Plugin extends Base
         $this->container['porchAgents'] = static fn (Container $c): Closure => static fn (int $user): bool =>
             isset($c['pluginLoader'], $c['pluginLoader']->getPlugins()['Agents']) && (new AgentTable($c))->isAgent($user);
 
-        $this->guard();
         $router = $this->router;
         unset($this->container['router']); // another plugin may have used it already, and its own steps are kept
         $this->container['router'] = new Entrance($this->container, $router);
@@ -58,15 +56,7 @@ class Plugin extends Base
             'run' => fn (int $deadline, string $trigger): array => $this->container['porchDomains']->round($deadline),
         ]]);
         $this->dispatcher->addListener('app.bootstrap', $this->loadAssets(...), -10); // after Harbor's kit
-    }
-
-    /** jsonrpc.php never asks the router, so a visitor's domain is closed to it here. */
-    private function guard(): void
-    {
-        if (PHP_SAPI !== 'cli' && basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) !== 'index.php'
-            && $this->container['porchDomains']->holder(Domains::plain((string) ($_SERVER['HTTP_HOST'] ?? ''))) !== null) {
-            Entrance::send(['status' => 404, 'headers' => ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store'], 'body' => 'There is no page here.']);
-        }
+        Entrance::alone($this->container); // last, because it answers with everything above
     }
 
     private function loadAssets(): void

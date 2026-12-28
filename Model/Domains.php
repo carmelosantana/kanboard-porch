@@ -16,8 +16,11 @@ final class Domains extends Base
     public const MOST = 3;
     /** A claim is looked at by itself this long. */
     private const FRESH = 7 * 86400;
-    /** Where a held host shows that it leads here. */
-    public const PROOF = '/.well-known/porch';
+    /**
+     * Where a held host shows that it leads here. A new question comes after it. Not below /.well-known, because the web
+     * server in Kanboard's image refuses paths with a dot in front.
+     */
+    public const PROOF = '/porch/-/here/';
 
     /** @return array{id?: int, refused?: string} */
     public function add(array $page, string $typed, int $user, int $now): array
@@ -140,14 +143,16 @@ final class Domains extends Base
 
     private function isUs(string $scheme, string $host, array $theirs, array $ours): bool
     {
+        $asked = bin2hex(random_bytes(16));
+
         return $theirs !== [] && array_all($theirs, static fn (string $ip): bool => in_array($ip, $ours, true) || Probe::isPublic($ip))
-            && hash_equals($this->proof($host), trim((string) ($this->porchProbe)($scheme . '://' . $host . self::PROOF, $theirs)));
+            && hash_equals($this->proof($host, $asked), trim((string) ($this->porchProbe)($scheme . '://' . $host . self::PROOF . $asked, $theirs)));
     }
 
-    /** What this server alone answers at PROOF on that host. */
-    public function proof(string $host): string
+    /** What this server alone can answer to that question on that host. */
+    public function proof(string $host, string $asked): string
     {
-        return hash_hmac('sha256', 'porch-proof ' . $host, $this->porchSettings->key());
+        return hash_hmac('sha256', 'porch-proof ' . $host . ' ' . $asked, $this->porchSettings->key());
     }
 
     /** Takes the page off the domain. A proven one stays ours, so it shows nothing instead of Kanboard's login. */

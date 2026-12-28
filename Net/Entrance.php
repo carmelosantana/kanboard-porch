@@ -2,8 +2,11 @@
 
 namespace Kanboard\Plugin\Porch\Net;
 
+use DirectoryIterator;
 use Kanboard\Core\Http\Router;
+use Kanboard\Plugin\Porch\Model\Domains;
 use Pimple\Container;
+use Throwable;
 
 /**
  * Stands in front of Kanboard's router, whose dispatch() is the first thing index.php does once all plugins are loaded
@@ -35,6 +38,50 @@ final class Entrance extends Router
         $answer = $container['porchDoor']->answer($_SERVER, $_GET, static fn (int $most): string => (string) file_get_contents('php://input', length: $most + 1));
         if ($answer !== null) {
             self::send($answer);
+        }
+    }
+
+    /**
+     * Ends every request for a visitor's domain while Porch is being loaded, so no other router and no jsonrpc.php gets
+     * to see it, whichever plugin comes first. The plugins that are still missing are loaded here, because the page may
+     * be theirs. An error never leads on to Kanboard.
+     */
+    public static function alone(Container $container): void
+    {
+        if (PHP_SAPI === 'cli') {
+            return;
+        }
+        try {
+            if ($container['porchDomains']->holder(Domains::plain((string) ($_SERVER['HTTP_HOST'] ?? ''))) === null) {
+                return;
+            }
+        } catch (Throwable $e) {
+            if ($container['porchSettings']->home() === '') {
+                throw $e;
+            }
+            self::send(Door::broken()); // it is not Kanboard's own address, and nobody can say whose it is
+        }
+        try {
+            if (basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 'index.php') {
+                self::loadOthers($container);
+                self::receive($container);
+            }
+        } catch (Throwable $e) {
+            $container['logger']->error('Porch: a visitor could not be answered (' . get_class($e) . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+            self::send(Door::broken());
+        }
+        self::send(Door::nothing());
+    }
+
+    /** What Kanboard's loader would do next. */
+    private static function loadOthers(Container $container): void
+    {
+        $loader = $container['pluginLoader'];
+        foreach (new DirectoryIterator(PLUGINS_DIR) as $folder) {
+            $name = $folder->getFilename();
+            if ($folder->isDir() && !str_starts_with($name, '.') && $name !== 'Porch' && !isset($loader->getPlugins()[$name]) && !isset($loader->getIncompatiblePlugins()[$name])) {
+                $loader->initializePlugin($name);
+            }
         }
     }
 

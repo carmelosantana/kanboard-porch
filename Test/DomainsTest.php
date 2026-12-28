@@ -134,11 +134,31 @@ final class DomainsTest extends PorchTestCase
         $this->container['porchProbe'] = $this->container->protect(static fn (): string => 'Welcome to nginx');
         $this->proven($id, 'status.sunroom.example');
         $this->assertSame('proven', $this->container['porchActions']->page($id)['page']['domains'][0]['state']);
-        $proof = $this->visit('https://status.sunroom.example/.well-known/porch')['body'];
+        $asked = str_repeat('a1', 16);
+        $proof = $this->visit('https://status.sunroom.example/porch/-/here/' . $asked)['body'];
         $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $proof);
         $this->proven($id, 'other.sunroom.example');
-        $this->assertNotSame($proof, $this->visit('https://other.sunroom.example/.well-known/porch')['body']);
+        $this->assertNotSame($proof, $this->visit('https://other.sunroom.example/porch/-/here/' . $asked)['body']);
         $this->assertStringNotContainsString($this->container['porchSettings']->key(), $proof);
+        foreach (['', '/', '/' . $asked . '0', '/' . strtoupper($asked), '/' . $asked . '/x', '/' . $asked . "%0A"] as $not) {
+            $this->assertSame(404, $this->visit('https://status.sunroom.example/porch/-/here' . $not)['status'], $not);
+        }
+    }
+
+    public function testAnAnswerThatWasSavedBeforeDoesNotCount(): void
+    {
+        $id = $this->live($this->managed());
+        $saved = [];
+        $this->container['porchProbe'] = $this->container->protect(function (string $url) use (&$saved): string {
+            $new = $this->visit($url)['body'];
+            $saved[$url] = $new;
+
+            return count($saved) === 1 ? 'nothing yet' : reset($saved);
+        });
+        $domain = $this->proven($id, 'status.sunroom.example');
+        $this->container['porchActions']->checkDomain($domain);
+        $this->assertCount(2, $saved, 'every question is a new one');
+        $this->assertSame('proven', $this->container['porchActions']->page($id)['page']['domains'][0]['state']);
     }
 
     /** Whoever owns the domain decides where it leads, so asking there must not reach into the network. */
@@ -158,7 +178,9 @@ final class DomainsTest extends PorchTestCase
         $this->hosts['kb.example'] = ['10.0.0.5'];
         $this->hosts['lan.sunroom.example'] = ['10.0.0.5'];
         $this->working($id, 'lan.sunroom.example');
-        $this->assertSame([['https://lan.sunroom.example/.well-known/porch', ['10.0.0.5']]], $this->probed, 'an administrator said that this is us');
+        $this->assertCount(1, $this->probed);
+        $this->assertMatchesRegularExpression('~\Ahttps://lan\.sunroom\.example/porch/-/here/[0-9a-f]{32}\z~', $this->probed[0][0]);
+        $this->assertSame(['10.0.0.5'], $this->probed[0][1], 'an administrator said that this is us');
         $this->assertSame('works', $this->container['porchActions']->page($id)['page']['domains'][0]['state']);
     }
 

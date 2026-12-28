@@ -71,11 +71,11 @@ final class DoorTest extends PorchTestCase
     public function testWhatOneVisitorAsksForIsNotShownToTheNext(): void
     {
         $this->live($this->managed());
-        $this->answers['/'] = static fn (array $page, array $request): array => ['type' => 'text/plain', 'cache' => 15, 'body' => json_encode([$request['query'], $request['ip'], isset($request['accept'])])];
-        $plain = '[[],"",false]';
-        $this->assertSame('[{"about":"mine"},"",false]', $this->visit('https://kb.example/porch/sunroom?about=mine')['body']);
+        $this->answers['/'] = static fn (array $page, array $request): array => ['type' => 'text/plain', 'cache' => 15, 'body' => json_encode([$request['query'], $request['ip'], $request['type'], isset($request['accept'])])];
+        $plain = '[[],"","",false]';
+        $this->assertSame('[{"about":"mine"},"","",false]', $this->visit('https://kb.example/porch/sunroom?about=mine')['body']);
         $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom')['body']);
-        $this->assertSame('[{"about":"mine"},"",false]', $this->visit('https://kb.example/porch/sunroom?about=mine')['body']);
+        $this->assertSame('[{"about":"mine"},"","",false]', $this->visit('https://kb.example/porch/sunroom?about=mine')['body']);
         $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom?utm_source=x')['body'], 'the kind hears only what it asked for');
         $this->answers['/history'] = $this->answers['/'];
         $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom/history?about=mine')['body'], 'and only where it asked for it');
