@@ -113,8 +113,11 @@ final class Actions extends Base
     public function checkDomain(mixed $id): array
     {
         [$domain, $page] = $this->porchAccess->domain('show', $id);
-        $waited = $domain['held'] === null;
-        if ($this->porchDomains->check($domain, $this->now()) === 'proven' && $waited) {
+        $seen = $this->porchDomains->check($domain, $this->now());
+        if ($seen['found'] === 'gone') {
+            $this->porchAccess->domain('show', $id); // refuses it like any other that isn't there
+        }
+        if ($seen['moved']) {
             $this->told((int) $page['id'], 'moved');
         }
 
@@ -170,7 +173,7 @@ final class Actions extends Base
 
         return [
             'id' => (int) $d['id'], 'host' => $d['host'], 'state' => $d['held'] === null ? 'waiting' : ($d['seen_at'] === null ? 'proven' : 'works'), 'found' => $d['found'], 'points' => (bool) $d['points'],
-            'asked_at' => self::time($d['asked_at']), 'last_visit_at' => self::time($d['seen_at']),
+            'asked_at' => self::time($d['asked_at']), 'works_since' => self::time($d['seen_at']),
             'proof' => ['type' => 'TXT', 'name' => '_porch.' . $d['host'], 'value' => 'porch=' . $d['token']],
             'point' => ['type' => match (true) {
                 filter_var($target, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false => 'A',

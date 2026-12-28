@@ -48,7 +48,7 @@ final class VisitsWithFootfallTest extends PorchTestCase
         $this->assertSame('on', $this->container['porchVisits']->state($this->container['porchPages']->find($id)));
 
         $this->assertSame([204, 204], [$this->hit('https://kb.example/porch/sunroom/hit', '/'), $this->hit('https://kb.example/porch/sunroom/hit', '/history')]);
-        $this->proven($id, 'status.sunroom.example');
+        $this->working($id, 'status.sunroom.example');
         $this->visit('https://status.sunroom.example/');
         $this->assertSame(['status.sunroom.example'], array_column($this->container['footfallSites']->forProject($project), 'domain'));
         $this->assertSame([204, 204], [$this->hit('https://status.sunroom.example/hit', '/'), $this->hit('https://status.sunroom.example/hit', '/r/abcdefghijklmnopqrstuv')]);

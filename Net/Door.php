@@ -18,6 +18,8 @@ final class Door extends Base
     /** A page that can't be made is shown as it was, if that was within the hour. */
     private const OLD = 3600;
     private const BODY = 20000;
+    /** So many answers are kept of one page. */
+    private const MOST = 300;
 
     /**
      * @param array<string, mixed> $server as PHP gives it
@@ -58,6 +60,9 @@ final class Door extends Base
     private function respond(?array $domain, string $dir, string $path, string $method, array $server, array $query, callable $read): array
     {
         if ($domain !== null) {
+            if ($path === Domains::PROOF) {
+                return self::plain(200, $this->porchDomains->proof((string) $domain['held']));
+            }
             [$page, $base] = [$domain['page_id'] === null ? null : $this->porchPages->find((int) $domain['page_id']), $dir];
         } else {
             [, , $slug, $rest] = explode('/', $path, 4) + ['', '', '', ''];
@@ -72,9 +77,6 @@ final class Door extends Base
         if (!in_array($method, ['GET', 'HEAD', 'POST'], true)) {
             return self::plain(405, 'This does not work here.', ['Allow' => 'GET, HEAD, POST']);
         }
-        if ($domain !== null) {
-            $this->reached($domain, $page, $this->porchPages->scheme() === 'http' || ($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || !in_array($server['HTTPS'] ?? '', ['', 'off'], true));
-        }
         if ($method === 'POST') {
             return $this->isOwnForm($server) ? $this->post($page, $base, $path, $server, $read) : self::plain(403, 'Send this from the page itself.');
         }
@@ -85,9 +87,11 @@ final class Door extends Base
     private function get(array $page, string $base, string $path, array $server, array $query): array
     {
         $now = ($this->porchClock)();
-        $place = substr($base . ' ' . $path, 0, 190);
+        $query = $this->porchKinds->query($page, $query);
+        $keep = $query === [] && strlen($path) <= 100; // an answer to somebody's own question is not kept
+        $place = hash('sha256', $base . "\n" . $path); // MySQL would take capitals for the same place
         $cache = $this->db->table('porch_cache')->eq('page_id', $page['id'])->eq('place', $place);
-        $kept = strlen($path) > 100 ? null : ($cache->findOne() ?: null);
+        $kept = $keep ? ($cache->findOne() ?: null) : null;
         $old = $kept === null ? null : json_decode((string) $kept['answer'], true);
         if ($old !== null && $now - (int) $kept['made_at'] < $old['cache']) {
             return self::fresh($old, $server);
@@ -101,7 +105,7 @@ final class Door extends Base
 
             return $old !== null && $now - (int) $kept['made_at'] < self::OLD ? self::fresh($old, $server) : self::broken();
         }
-        if ($answer['cache'] > 0 && $answer['status'] === 200 && strlen($path) <= 100) {
+        if ($answer['cache'] > 0 && $answer['status'] === 200 && $keep && ($kept !== null || $this->db->table('porch_cache')->eq('page_id', $page['id'])->count() < self::MOST)) {
             $row = ['made_at' => $now, 'answer' => json_encode($answer, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)];
             try {
                 $kept === null ? $this->db->table('porch_cache')->insert($row + ['page_id' => $page['id'], 'place' => $place]) : $this->db->table('porch_cache')->eq('page_id', $page['id'])->eq('place', $place)->update($row);
@@ -130,12 +134,12 @@ final class Door extends Base
         }
     }
 
-    /** What a kind gets to know about the visitor. */
+    /** What a kind gets to know. An answer to a GET may be shown to the next visitor, so it hears nothing about this one. */
     private function request(array $page, string $base, string $path, string $method, array $server, array $query, callable $body): array
     {
         return [
-            'method' => $method, 'path' => $path, 'query' => array_filter($query, is_string(...)), 'base' => $base, 'address' => $this->porchPages->address($page), 'body' => $body,
-            'type' => (string) ($server['CONTENT_TYPE'] ?? ''), 'accept' => (string) ($server['HTTP_ACCEPT'] ?? ''), 'ip' => $this->porchVisits->ip($server),
+            'method' => $method, 'path' => $path, 'query' => $query, 'base' => $base, 'address' => $this->porchPages->address($page), 'body' => $body,
+            'type' => (string) ($server['CONTENT_TYPE'] ?? ''), 'ip' => $method === 'POST' ? $this->porchVisits->ip($server) : '',
         ];
     }
 
@@ -206,27 +210,33 @@ final class Door extends Base
         return self::plain(200, (string) json_encode($routers === [] ? new \stdClass() : ['http' => ['routers' => $routers]], JSON_UNESCAPED_SLASHES), ['Content-Type' => 'application/json']);
     }
 
-    /** The first visit on a domain shows that DNS and the certificate work, so the page may call it its address. */
-    private function reached(array $domain, array $page, bool $safe): void
-    {
-        $first = $safe && $domain['seen_at'] === null;
-        $this->porchDomains->seen($domain, $safe, ($this->porchClock)());
-        if ($first) {
-            $this->porchPages->forget((int) $page['id']);
-            $this->porchVisits->follow($page);
-            $this->porchKinds->tell($page, 'moved');
-        }
-    }
-
-    /** A form or a beacon from the page itself. A browser says so in at least one of these. */
+    /**
+     * A form or a beacon from the page itself. Browsers say so themselves on HTTPS; otherwise scheme, name and port have
+     * to be the same.
+     */
     private function isOwnForm(array $server): bool
     {
-        $origin = (string) ($server['HTTP_ORIGIN'] ?? '');
-        if ($origin !== '' && $origin !== 'null') {
-            return Domains::plain((string) parse_url($origin, PHP_URL_HOST)) === Domains::plain((string) ($server['HTTP_HOST'] ?? ''));
+        $site = (string) ($server['HTTP_SEC_FETCH_SITE'] ?? '');
+        if ($site !== '') {
+            return $site === 'same-origin';
         }
+        $origin = self::origin((string) ($server['HTTP_ORIGIN'] ?? ''));
+        // Another site can't add the forwarded header to a visitor's request, so it needs no trust here.
+        $scheme = ($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || !in_array($server['HTTPS'] ?? '', ['', 'off'], true) ? 'https' : $this->porchPages->scheme();
 
-        return ($server['HTTP_SEC_FETCH_SITE'] ?? '') === 'same-origin';
+        return $origin !== null && ($origin === self::origin($scheme . '://' . ($server['HTTP_HOST'] ?? ''))
+            || $origin === self::origin((string) preg_replace('~\A(\w+://[^/]*).*~s', '$1', $this->porchSettings->address())));
+    }
+
+    /** Scheme, name and port of an address that has nothing else, or null. */
+    private static function origin(string $url): ?string
+    {
+        if (preg_match('~\A(https?)://([a-z0-9.-]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?\z~i', $url, $part) !== 1) {
+            return null;
+        }
+        $scheme = strtolower($part[1]);
+
+        return $scheme . '://' . strtolower(rtrim($part[2], '.')) . ':' . (int) ($part[3] ?? ($scheme === 'https' ? 443 : 80));
     }
 
     private static function nothing(): array

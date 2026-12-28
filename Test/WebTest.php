@@ -72,8 +72,9 @@ final class WebTest extends PorchTestCase
         }
         $this->dns['_porch.status.sunroom.example'] = ['porch=' . $domain['token']];
         $this->post('checkDomain', ['page_id' => $id, 'domain_id' => $domain['id']]);
-        $this->assertStringContainsString('Waiting for its first visit', $this->ask('PorchManageController', 'index', ['page_id' => $id]));
-        $this->visit('https://status.sunroom.example/');
+        $this->assertStringContainsString('Not reachable yet', $this->ask('PorchManageController', 'index', ['page_id' => $id]));
+        $this->reach[] = 'https://status.sunroom.example';
+        $this->post('checkDomain', ['page_id' => $id, 'domain_id' => $domain['id']]);
         $html = $this->ask('PorchManageController', 'index', ['page_id' => $id]);
         $this->assertStringContainsString('https://status.sunroom.example/', $html);
         $this->assertStringNotContainsString('porch=' . $domain['token'], $html);

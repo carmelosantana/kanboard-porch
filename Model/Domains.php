@@ -3,6 +3,7 @@
 namespace Kanboard\Plugin\Porch\Model;
 
 use Kanboard\Core\Base;
+use Kanboard\Plugin\Porch\Net\Probe;
 
 /**
  * People's own domains. A claim is only a row until its owner has put our word into DNS. From then on `held` names the
@@ -15,8 +16,8 @@ final class Domains extends Base
     public const MOST = 3;
     /** A claim is looked at by itself this long. */
     private const FRESH = 7 * 86400;
-    /** How often a visit is written down. */
-    private const SEEN = 3600;
+    /** Where a held host shows that it leads here. */
+    public const PROOF = '/.well-known/porch';
 
     /** @return array{id?: int, refused?: string} */
     public function add(array $page, string $typed, int $user, int $now): array
@@ -62,14 +63,19 @@ final class Domains extends Base
         return $host === '' || $host === $this->porchSettings->home() ? null : ($this->db->table(self::TABLE)->eq('held', $host)->findOne() ?: null);
     }
 
-    /** The newest domain that somebody has already reached the page at. */
+    /** The newest domain that the page can be opened at. */
     public function working(int $page): ?array
     {
         return $this->db->table(self::TABLE)->eq('page_id', $page)->notNull('held')->notNull('seen_at')->desc('proven_at')->desc('id')->findOne() ?: null;
     }
 
-    /** Looks for our word in DNS. @return string proven, missing, other (somebody else's word is there) or silent (nobody answered) */
-    public function check(array $domain, int $now): string
+    /**
+     * Looks for our word in DNS, and once the domain is proven, whether it leads here.
+     *
+     * @return array{found: string, moved: bool} found: proven, missing, other (somebody else's word is there), silent
+     *         (nobody answered) or gone (the claim was removed meanwhile); moved: whether the page has a new address
+     */
+    public function check(array $domain, int $now): array
     {
         $found = ($this->porchDns)('_porch.' . $domain['host'], 'TXT');
         $answer = match (true) {
@@ -78,42 +84,78 @@ final class Domains extends Base
             array_any($found, static fn (string $text): bool => str_starts_with(trim($text), 'porch=')) => 'other',
             default => 'missing',
         };
-        if ($domain['held'] !== null || $answer === 'proven') {
-            $this->look($domain);
+        $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['asked_at' => $now, 'found' => $answer]);
+        if ($domain['held'] === null && $answer === 'proven' && !$this->take($domain, $now)) {
+            return ['found' => $this->find((int) $domain['id']) === null ? 'gone' : 'other', 'moved' => false];
         }
-        if ($answer !== 'proven' || $domain['held'] !== null) { // once proven it stays, until its next owner proves it
-            $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['asked_at' => $now, 'found' => $answer]);
-
-            return $answer;
+        $row = $this->find((int) $domain['id']);
+        if ($row === null || $row['held'] === null || $row['page_id'] === null) { // once proven it stays, until its next owner proves it
+            return ['found' => $row === null ? 'gone' : $answer, 'moved' => false];
         }
-        $done = $this->db->transaction(function () use ($domain, $now): bool {
-            $this->db->table(self::TABLE)->eq('held', $domain['host'])->neq('id', $domain['id'])->remove();
+        $works = $row['seen_at'] === null && $this->reach($row, $now);
 
-            return $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['held' => $domain['host'], 'proven_at' => $now, 'asked_at' => $now, 'found' => 'proven']);
-        });
-
-        return $done ? 'proven' : 'other'; // somebody else's word was found in the same moment
+        return ['found' => $answer, 'moved' => $works || $domain['held'] === null];
     }
 
-    /** Whether the name leads to the same address as our own. Once it did, or a visitor came through, that stays. */
-    private function look(array $domain): void
+    /**
+     * Hands the host to this claim. DNS took its time, so the claim is read again, and only once its row is locked by
+     * writing to it. The holder before goes last, in the same step: the host is never without one.
+     */
+    private function take(array $domain, int $now): bool
     {
-        if ((int) $domain['points'] === 1) {
-            return;
-        }
+        return $this->db->transaction(function () use ($domain, $now): bool {
+            $mine = fn () => $this->db->table(self::TABLE)->eq('id', $domain['id']);
+            $mine()->update(['proven_at' => $now]);
+            $row = $mine()->findOne();
+            if (!$row || $row['page_id'] === null || $row['held'] !== null) {
+                return (bool) $row && $row['held'] !== null;
+            }
+            $this->db->table(self::TABLE)->eq('held', $row['host'])->neq('id', $row['id'])->remove();
+
+            return $mine()->update(['held' => $row['host']]);
+        });
+    }
+
+    /**
+     * Looks where the domain leads, by asking it for something only this server knows. What a visitor sends proves
+     * nothing, because anyone can write any host into a request. Once it was found, that stays.
+     *
+     * @return bool whether the page can be opened there now
+     */
+    private function reach(array $domain, int $now): bool
+    {
         $target = $this->porchSettings->target();
-        $ours = filter_var($target, FILTER_VALIDATE_IP) !== false ? [$target] : ($this->porchDns)($target, 'A');
-        $theirs = ($this->porchDns)($domain['host'], 'A');
-        if (is_array($ours) && is_array($theirs) && array_intersect($ours, $theirs) !== []) {
-            $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['points' => 1]);
+        $ours = filter_var($target, FILTER_VALIDATE_IP) !== false ? [$target] : (($this->porchDns)($target, 'A') ?: []);
+        $theirs = ($this->porchDns)($domain['host'], 'A') ?: [];
+        $scheme = $this->porchPages->scheme();
+        $works = $this->isUs($scheme, $domain['host'], $theirs, $ours);
+        // Behind a CDN the addresses differ, and there may be no certificate before the proxy has heard of the domain.
+        $points = $works || (int) $domain['points'] === 1 || array_intersect($ours, $theirs) !== [] || $scheme === 'https' && $this->isUs('http', $domain['host'], $theirs, $ours);
+        if ($points) {
+            $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['points' => 1] + ($works ? ['seen_at' => $now] : []));
         }
+
+        return $works;
+    }
+
+    private function isUs(string $scheme, string $host, array $theirs, array $ours): bool
+    {
+        return $theirs !== [] && array_all($theirs, static fn (string $ip): bool => in_array($ip, $ours, true) || Probe::isPublic($ip))
+            && hash_equals($this->proof($host), trim((string) ($this->porchProbe)($scheme . '://' . $host . self::PROOF, $theirs)));
+    }
+
+    /** What this server alone answers at PROOF on that host. */
+    public function proof(string $host): string
+    {
+        return hash_hmac('sha256', 'porch-proof ' . $host, $this->porchSettings->key());
     }
 
     /** Takes the page off the domain. A proven one stays ours, so it shows nothing instead of Kanboard's login. */
     public function remove(array $domain): void
     {
-        $row = $this->db->table(self::TABLE)->eq('id', $domain['id']);
-        $domain['held'] === null ? $row->remove() : $row->update(['page_id' => null]);
+        // The row may have been proven since it was read, so the database decides which of the two it is.
+        $this->db->table(self::TABLE)->eq('id', $domain['id'])->isNull('held')->remove();
+        $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['page_id' => null]);
     }
 
     /** For an administrator: the host goes back to what it was before. */
@@ -122,28 +164,17 @@ final class Domains extends Base
         $this->db->table(self::TABLE)->eq('id', $id)->remove();
     }
 
-    /** Somebody reached the page here, so the domain points to us. If it was over HTTPS, its certificate works too. */
-    public function seen(array $domain, bool $safe, int $now): void
-    {
-        if ((int) $domain['points'] === 0) {
-            $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['points' => 1]);
-        }
-        if ($safe && $now - (int) $domain['seen_at'] >= self::SEEN) {
-            $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['seen_at' => $now]);
-        }
-    }
-
-    /** Looks at the claims of the last week, so nobody has to come back and press a button. */
+    /** Looks at what was claimed or proven in the last week and does not work yet, so nobody has to come back and press a button. */
     public function round(int $deadline): array
     {
         $now = ($this->porchClock)();
         $ready = 0;
-        foreach ($this->db->table(self::TABLE)->eq('points', 0)->notNull('page_id')->gt('created_at', $now - self::FRESH)->asc('asked_at')->limit(50)->findAll() as $domain) {
+        foreach ($this->db->table(self::TABLE)->isNull('seen_at')->notNull('page_id')->beginOr()->gt('created_at', $now - self::FRESH)->gt('proven_at', $now - self::FRESH)->closeOr()->asc('asked_at')->limit(50)->findAll() as $domain) {
             if (($this->porchClock)() >= $deadline) {
                 break;
             }
-            if ($this->check($domain, $now) === 'proven' && $domain['held'] === null) {
-                ++$ready;
+            if ($this->check($domain, $now)['moved']) {
+                $ready += (int) ($domain['held'] === null);
                 $page = $this->porchPages->find((int) $domain['page_id']);
                 if ($page !== null) {
                     $this->porchPages->forget((int) $page['id']);

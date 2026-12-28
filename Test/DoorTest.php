@@ -68,6 +68,69 @@ final class DoorTest extends PorchTestCase
         $this->assertSame('We are on it.', $this->visit('https://kb.example/porch/sunroom')['body'], 'what people write is there right away');
     }
 
+    public function testWhatOneVisitorAsksForIsNotShownToTheNext(): void
+    {
+        $this->live($this->managed());
+        $this->answers['/'] = static fn (array $page, array $request): array => ['type' => 'text/plain', 'cache' => 15, 'body' => json_encode([$request['query'], $request['ip'], isset($request['accept'])])];
+        $plain = '[[],"",false]';
+        $this->assertSame('[{"about":"mine"},"",false]', $this->visit('https://kb.example/porch/sunroom?about=mine')['body']);
+        $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom')['body']);
+        $this->assertSame('[{"about":"mine"},"",false]', $this->visit('https://kb.example/porch/sunroom?about=mine')['body']);
+        $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom?utm_source=x')['body'], 'the kind hears only what it asked for');
+        $this->answers['/'] = ['type' => 'text/plain', 'cache' => 15, 'body' => 'New.'];
+        $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom?utm_source=y')['body'], 'so a link from a newsletter costs nothing');
+    }
+
+    public function testPathsThatLookAlikeAreKeptApart(): void
+    {
+        $this->live($this->managed());
+        foreach (['/n/a', '/n/A'] as $path) {
+            $this->answers[$path] = ['type' => 'text/plain', 'cache' => 15, 'body' => $path];
+        }
+        foreach (['/n/a', '/n/A', '/n/a', '/n/A'] as $path) {
+            $this->assertSame($path, $this->visit('https://kb.example/porch/sunroom' . $path)['body']);
+        }
+        $this->answers['/'] = ['type' => 'text/plain', 'cache' => 15, 'body' => 'Deep.'];
+        $dir = '/' . str_repeat('d', 200);
+        $this->visit('https://kb.example' . $dir . '/porch/sunroom', server: ['SCRIPT_NAME' => $dir . '/index.php']);
+        $this->answers['/history'] = ['type' => 'text/plain', 'cache' => 15, 'body' => 'Before.'];
+        $this->assertSame('Before.', $this->visit('https://kb.example' . $dir . '/porch/sunroom/history', server: ['SCRIPT_NAME' => $dir . '/index.php'])['body']);
+    }
+
+    public function testAPageKeepsSoManyAnswersAndNoMore(): void
+    {
+        $id = $this->live($this->managed());
+        $rows = fn (): int => $this->container['db']->table('porch_cache')->eq('page_id', $id)->count();
+        for ($i = 0; $i < 310; ++$i) {
+            $this->answers['/n/' . $i] = ['type' => 'text/plain', 'cache' => 15, 'body' => (string) $i];
+            $this->assertSame((string) $i, $this->visit('https://kb.example/porch/sunroom/n/' . $i)['body']);
+        }
+        $this->assertSame(300, $rows());
+    }
+
+    public function testAnotherPortOrSchemeIsNotThePageItself(): void
+    {
+        $id = $this->live($this->managed());
+        $this->answers['/report'] = ['type' => 'text/plain', 'body' => 'Thanks.'];
+        $send = fn (string $url, array $server): int => $this->visit($url, 'POST', 'what=late', $server)['status'];
+        $kb = 'https://kb.example/porch/sunroom/report';
+        foreach (['http://kb.example', 'https://kb.example:8443', 'https://kb.example:80', 'null', 'https://', 'kb.example', 'https://kb.example@evil.example'] as $origin) {
+            $this->assertSame(403, $send($kb, ['HTTP_ORIGIN' => $origin]), $origin);
+        }
+        $this->assertSame(403, $send($kb, ['HTTP_ORIGIN' => 'https://kb.example', 'HTTP_SEC_FETCH_SITE' => 'same-site']), 'the browser knows better');
+        $this->assertSame(200, $send($kb, ['HTTP_ORIGIN' => 'https://KB.example:443']));
+        $this->assertSame(200, $send('http://kb.example/porch/sunroom/report', ['HTTP_ORIGIN' => 'https://kb.example']), 'a proxy took the TLS off');
+        $this->assertSame(200, $send('http://kb.example/porch/sunroom/report', ['HTTP_ORIGIN' => 'https://kb.example', 'HTTP_X_FORWARDED_PROTO' => 'https']));
+        $this->assertSame(200, $send('https://kb.example:8443/porch/sunroom/report', ['HTTP_ORIGIN' => 'https://kb.example:8443']));
+        $this->proven($id, 'status.sunroom.example');
+        $this->assertSame(200, $send('https://status.sunroom.example/report', ['HTTP_ORIGIN' => 'https://status.sunroom.example']));
+        $this->assertSame(403, $send('https://status.sunroom.example/report', ['HTTP_ORIGIN' => 'https://status.sunroom.example:8443']));
+        $this->container['configModel']->save(['application_url' => 'https://kb.example:8443/']);
+        $this->assertSame(200, $send($kb, ['HTTP_ORIGIN' => 'https://kb.example:8443']), 'a proxy that leaves the port out');
+        $this->container['configModel']->save(['application_url' => 'http://kb.example/']);
+        $this->assertSame(200, $send('http://kb.example/porch/sunroom/report', ['HTTP_ORIGIN' => 'http://kb.example']));
+    }
+
     public function testWhenRenderingFailsTheLastPageIsShownAndNothingLeaks(): void
     {
         $this->live($this->managed());
@@ -109,8 +172,7 @@ final class DoorTest extends PorchTestCase
         }
         $this->assertDoesNotMatchRegularExpression('/<style|<script>|\son\w+=|style=/', $html['body'], 'the policy would block these');
         $this->assertSame(['text/css; charset=utf-8', ':root{--accent:#2f6f4f}'], [$this->visit('https://kb.example/porch/sunroom/accent')['headers']['Content-Type'], $this->visit('https://kb.example/porch/sunroom/accent')['body']]);
-        $this->proven($id, 'status.sunroom.example');
-        $this->visit('https://status.sunroom.example/');
+        $this->working($id, 'status.sunroom.example');
         $html = $this->visit('https://status.sunroom.example/')['body'];
         $this->assertStringContainsString('href="/accent"', $html);
         $this->assertStringContainsString('<link rel="canonical" href="https://status.sunroom.example/">', $html);

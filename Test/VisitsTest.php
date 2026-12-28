@@ -86,9 +86,8 @@ final class VisitsTest extends PorchTestCase
     public function testTheCountFollowsThePageToItsDomain(): void
     {
         $id = $this->live($this->managed());
-        $this->proven($id, 'status.sunroom.example');
-        $this->visit('https://status.sunroom.example/');
-        $this->assertSame('status.sunroom.example', $this->sites[1]['domain'], 'from the first visit there');
+        $this->working($id, 'status.sunroom.example');
+        $this->assertSame('status.sunroom.example', $this->sites[1]['domain'], 'once it can be opened there');
         $this->visit('https://kb.example/porch/sunroom/hit', 'POST', '{"p":"/"}', ['HTTP_ORIGIN' => 'https://kb.example']);
         $this->assertSame('status.sunroom.example', $this->hits[0]['h'], 'both addresses are one page');
         $this->container['porchActions']->update($id, ['title' => 'Is it up?']);

@@ -3,6 +3,8 @@
 namespace Kanboard\Plugin\Porch\Test;
 
 use InvalidArgumentException;
+use JsonRPC\Exception\AccessDeniedException;
+use Kanboard\Plugin\Porch\Net\Probe;
 
 require_once __DIR__ . '/PorchTestCase.php';
 
@@ -25,9 +27,9 @@ final class DomainsTest extends PorchTestCase
         $this->dns['_porch.status.sunroom.example'][] = $domain['proof']['value'];
         $this->assertSame(['proven', 'proven'], $this->state($domain['id']));
 
-        $this->assertSame('https://kb.example/porch/sunroom', $this->address($id), 'nobody has reached it there yet');
-        $this->visit('http://status.sunroom.example/');
-        $this->assertSame('https://kb.example/porch/sunroom', $this->address($id), 'and without a certificate it does not count');
+        $this->assertSame('https://kb.example/porch/sunroom', $this->address($id), 'it can\'t be reached there yet');
+        $this->reach[] = 'https://status.sunroom.example';
+        $this->assertSame(['works', 'proven'], $this->state($domain['id']));
         $this->asked = [];
         $this->container['porchPages']->forget($id);
         $this->assertSame('All good.', $this->visit('https://status.sunroom.example/')['body']);
@@ -77,6 +79,87 @@ final class DomainsTest extends PorchTestCase
         $this->visit('https://status.sunroom.example/');
         $this->assertSame('second', end($this->asked)[0]);
         $this->assertNull($this->container['porchDomains']->find($old), 'the old owner can no longer prove it');
+    }
+
+    /** Between the look into DNS and the answer anything can happen to the claim. */
+    public function testAClaimRemovedWhileItIsCheckedTakesTheDomainFromNobody(): void
+    {
+        $first = $this->live($this->managed('ana'), 'first');
+        $this->proven($first, 'status.sunroom.example');
+        $second = $this->live($this->managed('ben'), 'second');
+        $claim = $this->container['porchActions']->addDomain($second, 'status.sunroom.example')['domain'];
+        $domains = $this->container['porchDomains'];
+        $row = $domains->find($claim['id']);
+        $this->container['porchDns'] = $this->container->protect(function (string $name, string $type) use ($domains, $row, $claim): array {
+            $domains->remove($row);
+
+            return $type === 'TXT' ? [$claim['proof']['value']] : ['198.51.100.7'];
+        });
+        try {
+            $this->container['porchActions']->checkDomain($claim['id']);
+            $this->fail('the claim is gone');
+        } catch (AccessDeniedException) {
+        }
+        $this->assertSame($first, (int) $domains->holder('status.sunroom.example')['page_id']);
+        $this->assertSame(404, $this->visit('https://status.sunroom.example/login')['status']);
+    }
+
+    public function testAClaimProvenWhileItIsRemovedKeepsTheHostFromKanboard(): void
+    {
+        $id = $this->live($this->managed());
+        $claim = $this->container['porchActions']->addDomain($id, 'status.sunroom.example')['domain'];
+        $before = $this->container['porchDomains']->find($claim['id']);
+        $this->dns['_porch.status.sunroom.example'] = [$claim['proof']['value']];
+        $this->container['porchActions']->checkDomain($claim['id']);
+        $this->container['porchDomains']->remove($before);
+        $this->assertSame(404, $this->visit('https://status.sunroom.example/login')['status']);
+    }
+
+    public function testAVisitorCannotMakeADomainLookReady(): void
+    {
+        $this->container['configModel']->save(['porch_traefik_service' => 'kanboard@docker']);
+        $id = $this->live($this->managed());
+        $this->hosts['status.sunroom.example'] = ['192.0.2.1'];
+        $this->proven($id, 'status.sunroom.example');
+        $this->visit('https://status.sunroom.example/');
+        $this->visit('http://status.sunroom.example/', server: ['HTTP_X_FORWARDED_PROTO' => 'https']);
+        $domain = $this->container['porchActions']->page($id)['page']['domains'][0];
+        $this->assertSame(['proven', false, 'https://kb.example/porch/sunroom'], [$domain['state'], $domain['points'], $this->address($id)]);
+        $this->assertSame('{}', $this->visit('https://kb.example/porch/-/traefik/' . $this->container['porchSettings']->key())['body']);
+    }
+
+    public function testSomebodyElsesAnswerDoesNotCount(): void
+    {
+        $id = $this->live($this->managed());
+        $this->container['porchProbe'] = $this->container->protect(static fn (): string => 'Welcome to nginx');
+        $this->proven($id, 'status.sunroom.example');
+        $this->assertSame('proven', $this->container['porchActions']->page($id)['page']['domains'][0]['state']);
+        $proof = $this->visit('https://status.sunroom.example/.well-known/porch')['body'];
+        $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $proof);
+        $this->proven($id, 'other.sunroom.example');
+        $this->assertNotSame($proof, $this->visit('https://other.sunroom.example/.well-known/porch')['body']);
+        $this->assertStringNotContainsString($this->container['porchSettings']->key(), $proof);
+    }
+
+    /** Whoever owns the domain decides where it leads, so asking there must not reach into the network. */
+    public function testPorchAsksOnlyPublicAddressesOrItsOwn(): void
+    {
+        $id = $this->live($this->managed());
+        foreach (['10.0.0.5', '127.0.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:10.0.0.5', '64:ff9b::a00:5', '2002:a00:5::1'] as $i => $inside) {
+            $page = $this->live((int) $this->container['porchPages']->find($id)['project_id'], 'page-' . $i);
+            $this->hosts["d$i.sunroom.example"] = ['93.184.215.14', $inside];
+            $this->proven($page, "d$i.sunroom.example");
+            $this->assertSame([], $this->probed, $inside);
+        }
+        foreach (['224.0.0.1', 'ff02::1', '0.0.0.0', '192.168.1.1', '100.64.0.1', 'fe80::1', 'nonsense', ''] as $inside) {
+            $this->assertFalse(Probe::isPublic($inside), $inside);
+        }
+        $this->assertTrue(Probe::isPublic('93.184.215.14') && Probe::isPublic('2606:4700::1111'));
+        $this->hosts['kb.example'] = ['10.0.0.5'];
+        $this->hosts['lan.sunroom.example'] = ['10.0.0.5'];
+        $this->working($id, 'lan.sunroom.example');
+        $this->assertSame([['https://lan.sunroom.example/.well-known/porch', ['10.0.0.5']]], $this->probed, 'an administrator said that this is us');
+        $this->assertSame('works', $this->container['porchActions']->page($id)['page']['domains'][0]['state']);
     }
 
     public function testNamesThatAreRefused(): void
@@ -150,10 +233,12 @@ final class DomainsTest extends PorchTestCase
         $this->container['porchDomains']->round($this->now + 10);
         $this->assertSame(['Host(`status.sunroom.example`)'], $list());
 
-        $this->hosts['cdn.sunroom.example'] = ['192.0.2.1'];
+        $this->hosts['cdn.sunroom.example'] = ['93.184.215.14'];
         $this->proven($id, 'cdn.sunroom.example');
-        $this->visit('http://cdn.sunroom.example/');
-        $this->assertCount(2, $list(), 'behind a CDN the address differs, but a visitor got through');
+        $this->assertCount(1, $list());
+        $this->reach[] = 'http://cdn.sunroom.example';
+        $this->container['porchDomains']->round($this->now + 10);
+        $this->assertCount(2, $list(), 'behind a CDN the address differs, but asking there leads here');
     }
 
     public function testAnEmptyTraefikListIsStillValid(): void

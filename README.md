@@ -29,6 +29,9 @@ Project menu → **Public pages** → *Make a draft*. Nobody outside can open a 
 A domain without a prefix (`example.com`) can't have a `CNAME`. Ask the administrator to enter an IP address, then the
 page asks for an `A` record. A page can have three domains, so you can move from one to another without a gap.
 
+Once both records are there, Porch asks the domain from outside, over HTTPS, whether it leads to this server. If it does,
+the domain becomes the page's address. A visit can't stand in for that, because anyone can name any host in a request.
+
 Adding a domain changes nothing until the `TXT` record is there. After that the host belongs to the page: it never shows
 Kanboard, and once the page is removed it shows nothing, until an administrator gives it back. If the domain changes hands,
 its next owner proves it with their own record.
@@ -70,6 +73,10 @@ Traefik hears of a domain only once it points here, because Let's Encrypt locks 
 Both addresses with their key are in the settings. *Dokploy* uses Traefik: do the same in its Traefik settings, or add each
 domain to the application by hand.
 
+**Asking a domain.** Porch opens `/.well-known/porch` on a proven domain, on ports 443 and 80, at public addresses or the
+ones "Where domains point" leads to. So this server has to reach its own public address. If it can't, the page still opens
+on the domain, but keeps its first address in links and feeds.
+
 **Set the application URL** in Kanboard's settings. That host always stays Kanboard's, whatever anyone claims.
 
 **When this server is down**, a proxy or CDN in front of it may show the last copy for a day (`stale-if-error`), if it
@@ -106,14 +113,15 @@ $this->hook->on('porch:kinds', fn (): array => [[
     'about' => t('What works and what does not.'),
     'answer' => fn (array $page, array $request): ?array => …,
     'ready' => fn (array $page): ?string => …,      // optional: why it can't be published yet
+    'query' => ['about'],            // optional: what a visitor may add to an address
     'setup' => fn (array $page): string => …,       // optional: where its content is chosen
     'changed' => fn (array $page, string $what) => …, // optional: created, updated, published, unpublished, moved, removed
 ]]);
 ```
 
 `answer` gets the row of the page and what a visitor asked for: `method` (`GET` or `POST`), `path` (`/`, `/history`),
-`query`, `base` (put it in front of every link), `address` (the whole public address), `body()`, `type`, `accept` and
-`ip`. There is **no session and no user**: don't use anything that asks who is signed in. It returns `null` for "not
+`query` (only the names listed in the entry), `base` (put it in front of every link), `address` (the whole public address),
+and for a `POST` also `body()`, `type` and `ip`. There is **no session and no user**: don't use anything that asks who is signed in. It returns `null` for "not
 found", or:
 
 | Key | |
@@ -121,7 +129,7 @@ found", or:
 | `page` | for the shared frame: `title`, `body` (HTML), and optional `about`, `css`, `js` (paths of files), `feed`, `foot`, `count` (the path to count; leave it out where the address is a secret) |
 | `body`, `type` | instead of `page`: anything else, such as JSON or a feed |
 | `status`, `headers` | optional |
-| `cache` | seconds the answer may be used again. Call `$this->porchPages->forget($id)` when people change something |
+| `cache` | seconds the answer may be shown to others. An answer to a listed `query` is never kept here. Call `$this->porchPages->forget($id)` when people change something |
 | `private` | `true` for one visitor's own answer: never kept, never listed |
 | `styles` | inline styles the answer contains, so the policy lets exactly those through |
 

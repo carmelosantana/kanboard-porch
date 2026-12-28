@@ -70,7 +70,7 @@ $shown = preg_replace('~^https?://|/$~', '', $p['address']);
         <?php if ($p['domains'] === []): ?><p><?= t('Show the page at an address like status.example.com. The one above keeps working.') ?></p><?php endif ?>
         <?php foreach ($p['domains'] as $d): ?>
             <article class="pp-domain">
-                <h4><?= $e($d['host']) ?> <span class="pp-state <?= $d['state'] ?>"><?= match ($d['state']) { 'works' => t('Works'), 'proven' => t('Waiting for its first visit'), default => t('Waiting for your records') } ?></span></h4>
+                <h4><?= $e($d['host']) ?> <span class="pp-state <?= $d['state'] ?>"><?= match ($d['state']) { 'works' => t('Works'), 'proven' => t('Not reachable yet'), default => t('Waiting for your records') } ?></span></h4>
                 <?php if ($d['state'] !== 'works'): ?>
                     <p><?= $d['state'] === 'proven' ? t('We know it is yours. If the page does not open there, check the second record, and ask your administrator whether the proxy knows the domain.') : t('Enter both records where the domain is managed. Porch looks for them every ten minutes for a week.') ?></p>
                     <table class="pp-records"><thead><tr><th><?= t('Type') ?></th><th><?= t('Name') ?></th><th><?= t('Value') ?></th><th></th></tr></thead><tbody>
@@ -79,7 +79,7 @@ $shown = preg_replace('~^https?://|/$~', '', $p['address']);
                         <?php endforeach ?>
                     </tbody></table>
                 <?php endif ?>
-                <div class="pp-actions"><?php if ($d['state'] === 'waiting'): ?><?= $button('checkDomain', t('Look now'), 'btn', ['domain_id' => $d['id']]) ?><?php endif ?><?= $button('removeDomain', t('Remove'), 'btn', ['domain_id' => $d['id']]) ?></div>
+                <div class="pp-actions"><?php if ($d['state'] !== 'works'): ?><?= $button('checkDomain', t('Look now'), 'btn', ['domain_id' => $d['id']]) ?><?php endif ?><?= $button('removeDomain', t('Remove'), 'btn', ['domain_id' => $d['id']]) ?></div>
             </article>
         <?php endforeach ?>
         <?php if (count($p['domains']) < 3): ?>

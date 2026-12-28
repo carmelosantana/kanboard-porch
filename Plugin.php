@@ -13,6 +13,7 @@ use Kanboard\Plugin\Porch\Model\Domains;
 use Kanboard\Plugin\Porch\Net\Dns;
 use Kanboard\Plugin\Porch\Net\Door;
 use Kanboard\Plugin\Porch\Net\Entrance;
+use Kanboard\Plugin\Porch\Net\Probe;
 use Pimple\Container;
 
 class Plugin extends Base
@@ -26,6 +27,7 @@ class Plugin extends Base
         $this->container['porchDoor'] = static fn (Container $c): Door => new Door($c);
         $this->container['porchClock'] = static fn (): Closure => time(...);
         $this->container['porchDns'] = static fn (): Closure => Dns::look(...);
+        $this->container['porchProbe'] = static fn (): Closure => Probe::ask(...);
         $this->container['porchAgents'] = static fn (Container $c): Closure => static fn (int $user): bool =>
             isset($c['pluginLoader'], $c['pluginLoader']->getPlugins()['Agents']) && (new AgentTable($c))->isAgent($user);
 

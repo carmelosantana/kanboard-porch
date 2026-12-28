@@ -19,6 +19,10 @@ abstract class PorchTestCase extends Base
     protected array $dns = [];
     /** name => addresses. Everything points here unless a test says otherwise. */
     protected array $hosts = [];
+    /** Addresses such as https://status.example that lead here from outside. */
+    protected array $reach = [];
+    /** What Porch tried to reach: [url, addresses]. */
+    protected array $probed = [];
     /** What the kind was asked: [slug, path, base]. */
     protected array $asked = [];
     /** What the kind answers by path. */
@@ -33,6 +37,11 @@ abstract class PorchTestCase extends Base
         (new Plugin($this->container))->initialize();
         $this->container['porchClock'] = $this->container->protect(fn (): int => $this->now);
         $this->container['porchDns'] = $this->container->protect(fn (string $name, string $type): array|false => $type === 'TXT' ? $this->dns[$name] ?? [] : $this->hosts[$name] ?? ['198.51.100.7']);
+        $this->container['porchProbe'] = $this->container->protect(function (string $url, array $addresses): ?string {
+            $this->probed[] = [$url, $addresses];
+
+            return in_array(substr($url, 0, (int) strpos($url, '/', 8)), $this->reach, true) ? $this->visit($url)['body'] : null;
+        });
         (new SchemaHandler($this->container))->loadSchema('Porch');
         $this->container['configModel']->save(['application_url' => 'https://kb.example/']);
         $this->answers = ['/' => ['type' => 'text/plain', 'body' => 'All good.', 'cache' => 15]];
@@ -44,6 +53,7 @@ abstract class PorchTestCase extends Base
 
                 return $answer instanceof \Closure ? $answer($page, $request) : $answer;
             },
+            'query' => ['about'],
             'ready' => fn (array $page): ?string => $this->notReady,
             'changed' => function (array $page, string $what): void {
                 $this->told[] = [$what, $page['slug']];
@@ -99,6 +109,14 @@ abstract class PorchTestCase extends Base
         $this->container['porchActions']->checkDomain($domain['id']);
 
         return $domain['id'];
+    }
+
+    /** A domain that proved itself and that the outside reaches with a good certificate. */
+    protected function working(int $page, string $host): int
+    {
+        $this->reach[] = 'https://' . $host;
+
+        return $this->proven($page, $host);
     }
 
     /** What a visitor gets, or null where Kanboard goes on by itself. */
