@@ -113,14 +113,14 @@ $this->hook->on('porch:kinds', fn (): array => [[
     'about' => t('What works and what does not.'),
     'answer' => fn (array $page, array $request): ?array => …,
     'ready' => fn (array $page): ?string => …,      // optional: why it can't be published yet
-    'query' => ['about'],            // optional: what a visitor may add to an address
+    'query' => ['/report' => ['about']], // optional: what a visitor may add to an address, by path
     'setup' => fn (array $page): string => …,       // optional: where its content is chosen
     'changed' => fn (array $page, string $what) => …, // optional: created, updated, published, unpublished, moved, removed
 ]]);
 ```
 
 `answer` gets the row of the page and what a visitor asked for: `method` (`GET` or `POST`), `path` (`/`, `/history`),
-`query` (only the names listed in the entry), `base` (put it in front of every link), `address` (the whole public address),
+`query` (only the names listed for that path), `base` (put it in front of every link), `address` (the whole public address),
 and for a `POST` also `body()`, `type` and `ip`. There is **no session and no user**: don't use anything that asks who is signed in. It returns `null` for "not
 found", or:
 

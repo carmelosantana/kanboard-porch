@@ -28,10 +28,10 @@ final class Kinds extends Base
         return $kind === null ? null : $kind['answer']($page, $request);
     }
 
-    /** What visitors may add to an address of this kind, out of everything they sent. @return array<string, string> */
-    public function query(array $page, array $sent): array
+    /** What visitors may add to this path, out of everything they sent. @return array<string, string> */
+    public function query(array $page, string $path, array $sent): array
     {
-        return array_filter(array_intersect_key($sent, array_flip($this->all()[$page['kind']]['query'] ?? [])), is_string(...));
+        return array_filter(array_intersect_key($sent, array_flip($this->all()[$page['kind']]['query'][$path] ?? [])), is_string(...));
     }
 
     /** @return ?string why this page can't be shown yet */

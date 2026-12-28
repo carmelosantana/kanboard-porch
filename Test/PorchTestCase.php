@@ -53,7 +53,7 @@ abstract class PorchTestCase extends Base
 
                 return $answer instanceof \Closure ? $answer($page, $request) : $answer;
             },
-            'query' => ['about'],
+            'query' => ['/' => ['about']],
             'ready' => fn (array $page): ?string => $this->notReady,
             'changed' => function (array $page, string $what): void {
                 $this->told[] = [$what, $page['slug']];

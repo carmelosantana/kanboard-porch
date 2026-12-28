@@ -77,6 +77,8 @@ final class DoorTest extends PorchTestCase
         $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom')['body']);
         $this->assertSame('[{"about":"mine"},"",false]', $this->visit('https://kb.example/porch/sunroom?about=mine')['body']);
         $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom?utm_source=x')['body'], 'the kind hears only what it asked for');
+        $this->answers['/history'] = $this->answers['/'];
+        $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom/history?about=mine')['body'], 'and only where it asked for it');
         $this->answers['/'] = ['type' => 'text/plain', 'cache' => 15, 'body' => 'New.'];
         $this->assertSame($plain, $this->visit('https://kb.example/porch/sunroom?utm_source=y')['body'], 'so a link from a newsletter costs nothing');
     }

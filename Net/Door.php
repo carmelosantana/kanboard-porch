@@ -87,7 +87,7 @@ final class Door extends Base
     private function get(array $page, string $base, string $path, array $server, array $query): array
     {
         $now = ($this->porchClock)();
-        $query = $this->porchKinds->query($page, $query);
+        $query = $this->porchKinds->query($page, $path, $query);
         $keep = $query === [] && strlen($path) <= 100; // an answer to somebody's own question is not kept
         $place = hash('sha256', $base . "\n" . $path); // MySQL would take capitals for the same place
         $cache = $this->db->table('porch_cache')->eq('page_id', $page['id'])->eq('place', $place);

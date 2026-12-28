@@ -4,8 +4,10 @@ namespace Kanboard\Plugin\Porch\Test;
 
 use InvalidArgumentException;
 use JsonRPC\Exception\AccessDeniedException;
+use Kanboard\Core\Base;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Porch\Model\Access;
+use Kanboard\Plugin\Porch\Model\Pages;
 
 require_once __DIR__ . '/PorchTestCase.php';
 
@@ -126,6 +128,43 @@ final class PagesTest extends PorchTestCase
                 $this->fail($action);
             } catch (AccessDeniedException) {
                 $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    /** The page is a draft when an agent asks, and published before its change is in. */
+    public function testADraftPublishedMeanwhileIsNotChanged(): void
+    {
+        $id = $this->container['porchActions']->create($this->managed(), 'uptime', 'Sunroom status', 'sunroom')['page']['id'];
+        $this->container['configModel']->save(['porch_agents' => 'draft']);
+        $this->container['porchAccess']->via('mcp');
+        unset($this->container['porchPages']);
+        $this->container['porchPages'] = new class ($this->container) extends Base {
+            private Pages $pages;
+
+            public function hold(int $id): ?array
+            {
+                $this->db->table('porch_pages')->eq('id', $id)->update(['published_at' => 1]);
+
+                return $this->pages()->hold($id);
+            }
+
+            public function __call(string $name, array $args): mixed
+            {
+                return $this->pages()->$name(...$args);
+            }
+
+            private function pages(): Pages
+            {
+                return $this->pages ??= new Pages($this->container);
+            }
+        };
+        foreach (['update' => [['title' => 'Mine now']], 'remove' => []] as $action => $args) {
+            try {
+                $this->container['porchActions']->$action($id, ...$args);
+                $this->fail($action);
+            } catch (AccessDeniedException) {
+                $this->assertSame(['Sunroom status', null], array_values(array_intersect_key($this->container['porchPages']->find($id), ['title' => 1, 'published_at' => 1])));
             }
         }
     }

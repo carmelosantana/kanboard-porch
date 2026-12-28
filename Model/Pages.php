@@ -3,6 +3,8 @@
 namespace Kanboard\Plugin\Porch\Model;
 
 use Kanboard\Core\Base;
+use PDO;
+use PicoDb\Driver\Sqlite;
 
 /** The pages themselves: whose they are, where they are, and what they are called. */
 final class Pages extends Base
@@ -96,6 +98,18 @@ final class Pages extends Base
     {
         $this->db->table(self::TABLE)->eq('id', $id)->remove();
         $this->forget($id);
+    }
+
+    /**
+     * The page as it is now, held until the transaction ends. What somebody may change depends on whether it is published,
+     * so look at it through here, and nobody publishes it in between. Only inside a transaction.
+     */
+    public function hold(int $id): ?array
+    {
+        $this->db->execute('UPDATE porch_pages SET kind = kind WHERE id = ?', [$id]); // on SQLite this holds everything
+        $lock = $this->db->getDriver() instanceof Sqlite ? '' : ' FOR UPDATE';
+
+        return $this->db->execute('SELECT * FROM porch_pages WHERE id = ?' . $lock, [$id])->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
     /** Whether a visitor may open it: published, not taken down, and its project still open. */

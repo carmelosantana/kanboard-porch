@@ -4,6 +4,7 @@ namespace Kanboard\Plugin\Porch\Model;
 
 use InvalidArgumentException;
 use Kanboard\Core\Base;
+use Throwable;
 
 /** Everything a person or an agent can ask for, with the check on who is asking. The page, the API and the MCP tools all come through here. */
 final class Actions extends Base
@@ -33,15 +34,35 @@ final class Actions extends Base
     /** @param mixed $changes any of title, intro, slug, home, accent, indexed and counts */
     public function update(mixed $id, mixed $changes): array
     {
-        $page = $this->porchAccess->page('draft', $id);
+        $this->porchAccess->page('draft', $id);
         $clean = $this->clean($changes);
-        $wrong = $this->porchPages->refusals($clean, (int) $page['id']);
-        if ($wrong !== []) {
-            throw new InvalidArgumentException(implode(' ', $wrong));
-        }
-        $this->porchPages->update((int) $page['id'], $clean);
+        $page = $this->held($id, function (array $page) use ($clean): array {
+            $wrong = $this->porchPages->refusals($clean, (int) $page['id']);
+            if ($wrong !== []) {
+                throw new InvalidArgumentException(implode(' ', $wrong));
+            }
+            $this->porchPages->update((int) $page['id'], $clean);
+
+            return $page;
+        });
 
         return $this->told((int) $page['id'], ($clean['slug'] ?? $page['slug']) !== $page['slug'] ? 'moved' : 'updated');
+    }
+
+    /** Runs $work with the page as it is now, if this may still be done to it. Somebody may have published it meanwhile. */
+    private function held(mixed $id, callable $work): array
+    {
+        $this->db->startTransaction();
+        try {
+            $this->porchPages->hold(is_numeric($id) ? (int) $id : 0);
+            $page = $work($this->porchAccess->page('draft', $id));
+            $this->db->closeTransaction();
+
+            return $page;
+        } catch (Throwable $e) {
+            $this->db->cancelTransaction();
+            throw $e;
+        }
     }
 
     /** The changes as they are saved. @return array<string, string|int> */
@@ -91,12 +112,15 @@ final class Actions extends Base
 
     public function remove(mixed $id): array
     {
-        $page = $this->porchAccess->page('draft', $id);
-        foreach ($this->porchDomains->ofPage((int) $page['id']) as $domain) {
-            $this->porchDomains->remove($domain);
-        }
+        $page = $this->held($id, function (array $page): array {
+            foreach ($this->porchDomains->ofPage((int) $page['id']) as $domain) {
+                $this->porchDomains->remove($domain);
+            }
+            $this->porchPages->remove((int) $page['id']);
+
+            return $page;
+        });
         $this->porchVisits->stop($page);
-        $this->porchPages->remove((int) $page['id']);
         $this->porchKinds->tell($page, 'removed');
 
         return ['removed' => (int) $page['id']];
