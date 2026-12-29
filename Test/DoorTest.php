@@ -86,7 +86,9 @@ final class DoorTest extends PorchTestCase
     public function testWhatWasKeptGoesWithThePluginThatMadeIt(): void
     {
         $this->live($this->managed());
-        $this->assertSame('All good.', $this->visit('https://kb.example/porch/sunroom')['body']);
+        $first = $this->visit('https://kb.example/porch/sunroom');
+        $this->assertSame('All good.', $first['body']);
+        $etag = $first['headers']['ETag'];
         $loader = new class {
             public array $plugins = [];
 
@@ -98,7 +100,8 @@ final class DoorTest extends PorchTestCase
         $this->container['pluginLoader'] = $loader;
         foreach ([0, 16, 3601] as $age) {
             $this->now = self::NOW + $age;
-            $this->assertSame(503, $this->visit('https://kb.example/porch/sunroom')['status'], "after $age seconds");
+            $gone = $this->visit('https://kb.example/porch/sunroom', server: ['HTTP_IF_NONE_MATCH' => $etag]);
+            $this->assertSame([404, 'no-store'], [$gone['status'], $gone['headers']['Cache-Control']], "after $age seconds, and a proxy that keeps pages through errors has to hear that it is gone");
         }
         $this->assertSame(200, $this->visit('https://kb.example/porch/sunroom/privacy')['status'], 'this one is Porch\'s own');
         $loader->plugins = ['Lookout' => true];

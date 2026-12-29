@@ -94,6 +94,7 @@ and if a page had it before, the administrator's choice wins.
 **When this server is down**, a proxy or CDN in front of it may show the last copy for a day (`stale-if-error`), if it
 supports that. Cloudflare doesn't do it for a server that is gone. A kind of page can also offer a copy for another host.
 Lookout does, with an example for Cloudflare.
+If only the plugin behind a page is gone, Porch says 404, so a proxy stops showing its copy within a minute and a half.
 
 Kanboard's own `robots.txt` asks search engines to stay away, and it is served on every domain. To be found, let your proxy
 answer `/robots.txt` on the page's domain.

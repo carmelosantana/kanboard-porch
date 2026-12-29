@@ -81,7 +81,7 @@ final class FrontTest extends TestCase
         foreach (['Porch,Half', 'Half,Porch'] as $order) {
             $this->start($order);
             foreach ([['status.example', '/'], ['kb.example', '/porch/sunroom']] as [$host, $path]) {
-                $this->assertSame([503, 'This page can\'t be shown right now. Try again in a minute.'], $this->get($host, $path), $order . ' ' . $host);
+                $this->assertSame([404, 'There is no page here.'], $this->get($host, $path), $order . ' ' . $host);
             }
             $this->tearDown();
         }
