@@ -251,6 +251,11 @@ final class Door extends Base
         return self::plain(404, 'There is no page here.');
     }
 
+    public static function unclear(): array
+    {
+        return self::plain(400, 'This address is not written in a way that this server understands.');
+    }
+
     public static function broken(): array
     {
         return self::plain(503, 'This page can\'t be shown right now. Try again in a minute.', ['Retry-After' => '30']);

@@ -38,6 +38,7 @@ $whole = '<?php namespace Kanboard\Plugin\%1$s; class Plugin extends \Kanboard\C
 $does = [
     'Eager' => 'echo " "; $r = new \Kanboard\Core\Http\Request($this->container); if (isset($_GET["early"]) || $this->request->getStringParam("early") || $r->getStringParam("early") || str_contains($_SERVER["REQUEST_URI"], "early") || isset($_SERVER["HTTP_X_EARLY"]) || $_COOKIE || $_SERVER["HTTP_HOST"] !== "kb.example") { http_response_code(200); echo "EARLY"; exit; }',
     'Rude' => 'if (filter_input(INPUT_GET, "early") !== null) { while (@ob_end_clean()); header("X-Early: 1"); http_response_code(200); echo "EARLY"; @ob_flush(); exit; }',
+    'Pushy' => 'if (filter_input(INPUT_GET, "early") !== null) { setcookie("early", "1"); header("Location: http://kb.example/login"); http_response_code(302); echo "EARLY"; flush(); if (filter_input(INPUT_GET, "early") === "go") { exit; } }',
     'Files' => '$this->hook->on("porch:hosts", fn (): array => [["host" => "files.example", "plugin" => "Files"]]); if (str_ends_with($_SERVER["HTTP_HOST"], "files.example")) { echo "FILE " . $_SERVER["REQUEST_URI"]; exit; }',
     'Half' => '$this->hook->on("porch:kinds", fn (): array => [["kind" => "uptime", "plugin" => "Half", "title" => "Half", "about" => "", "answer" => fn (): array => ["type" => "text/plain", "body" => "HALF"], "query" => []]]); throw new \RuntimeException("half");',
 ];

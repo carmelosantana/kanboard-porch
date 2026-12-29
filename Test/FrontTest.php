@@ -76,6 +76,35 @@ final class FrontTest extends TestCase
         $this->assertStringContainsString('Privacy · Sunroom', $this->get('status.example', '/privacy')[1]);
     }
 
+    public function testHeadersThatAPluginPushesOutWhileItLoadsAreReplaced(): void
+    {
+        $this->start('Porch,Pushy');
+        $this->assertSame(302, $this->get('kb.example', '/?early=go')[0]);
+        foreach (['go', 'stay'] as $then) {
+            $this->assertSame([503, 'This page can\'t be shown right now. Try again in a minute.'], $this->get('status.example', '/privacy?early=' . $then), $then);
+            $this->assertDoesNotMatchRegularExpression('/Location|Set-Cookie/i', implode("\n", $this->headers));
+            $this->assertStringContainsString('no-store', implode("\n", $this->headers));
+        }
+        $this->assertStringContainsString('Privacy · Sunroom', $this->get('status.example', '/privacy')[1]);
+    }
+
+    public function testNoSpellingOfAVisitorsDomainOpensKanboard(): void
+    {
+        $this->start('Porch');
+        foreach (["status.example\u{3002}", "status.example\u{FF0E}", "status.example\u{FF61}", "status\u{3002}example", "status\u{FF0E}example\u{FF61}:80", "\u{FF53}tatus.example", 'Status.Example..'] as $host) {
+            $known = function_exists('idn_to_ascii') || mb_check_encoding($host, 'ASCII'); // Kanboard's image can't translate names
+            $this->assertStringContainsString($known ? 'Privacy · Sunroom' : 'This address is not written', $this->get($host, '/privacy')[1], $host);
+            $this->assertSame($known ? 404 : 400, $this->get($host, '/login')[0], $host);
+        }
+        foreach (["status.example\u{3002}\u{3002}", "status.example\u{FF1A}80", 'status.example:abc', 'a@status.example', 'status.example, kb.example', 'status.example/', "status.example\u{3002}."] as $host) {
+            $this->assertContains($this->get($host, '/login')[0], [400, 404], $host);
+            $this->assertStringNotContainsString('KANBOARD', $this->get($host, '/jsonrpc.php')[1], $host);
+        }
+        foreach (['kb.example:8080', '127.0.0.1', '[::1]:80', 'my_kanboard', 'localhost'] as $host) {
+            $this->assertStringEndsWith('KANBOARD', $this->get($host, '/login')[1], $host);
+        }
+    }
+
     public function testAPluginThatDidNotLoadShowsNoPage(): void
     {
         foreach (['Porch,Half', 'Half,Porch'] as $order) {

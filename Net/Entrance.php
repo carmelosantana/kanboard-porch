@@ -52,8 +52,11 @@ final class Entrance extends Router
         if (PHP_SAPI === 'cli') {
             return;
         }
+        $host = Domains::plain((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        if (($_SERVER['HTTP_HOST'] ?? '') !== '' && !Domains::isHost($host)) {
+            self::send(Door::unclear()); // it could be a visitor's domain in a spelling we do not know
+        }
         try {
-            $host = Domains::plain((string) ($_SERVER['HTTP_HOST'] ?? ''));
             if ($container['porchDomains']->holder($host) === null) {
                 return;
             }
@@ -95,14 +98,16 @@ final class Entrance extends Router
         $loading = true;
         $before = 0;
         $visitor = [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST];
+        header_register_callback(static function () use (&$loading): void {
+            $loading && self::head(Door::broken()); // flush() sends headers at once, whatever is buffered
+        });
         ob_start(static function (string $said) use (&$loading, &$before): string {
             if (!$loading) {
                 return substr($said, $before);
             }
-            $answer = Door::broken();
-            self::head($answer);
+            headers_sent() || self::head(Door::broken());
 
-            return $answer['body'];
+            return Door::broken()['body'];
         }, 0, 0); // nobody can empty or remove this one
         $level = ob_get_level();
         try {
@@ -121,6 +126,10 @@ final class Entrance extends Router
             while (ob_get_level() > $level && @ob_end_clean()) {
             }
             $before = (int) ob_get_length();
+            if (headers_sent()) {
+                exit; // they say that the page can't be shown, and so does the text that is still held back
+            }
+            header_register_callback(static fn () => null); // PHP keeps only the last one, which may be another plugin's
             $loading = false;
         }
     }

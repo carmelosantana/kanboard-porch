@@ -261,12 +261,18 @@ final class Domains extends Base
     /** The host as we keep it: small letters, no port, no dot at the end, and other scripts in their DNS form. */
     public static function plain(string $host): string
     {
-        $host = rtrim((string) preg_replace('/:\d*\z/', '', mb_strtolower(trim($host))), '.');
+        $host = (string) preg_replace('/:\d*\z/', '', mb_strtolower(trim($host)));
         if ($host !== '' && preg_match('/[^\x20-\x7e]/', $host) === 1) {
             $host = function_exists('idn_to_ascii') ? (string) idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46) : '';
         }
 
-        return $host;
+        return rtrim($host, '.'); // last, because other scripts have dots of their own
+    }
+
+    /** Whether a request can come for this, as plain() gives it: a name or an address, and nothing around it. */
+    public static function isHost(string $host): bool
+    {
+        return preg_match('/\A(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])\z/', $host) === 1;
     }
 
     public static function isName(string $host): bool
