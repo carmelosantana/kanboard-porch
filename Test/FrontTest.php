@@ -105,6 +105,33 @@ final class FrontTest extends TestCase
         $this->server = null;
     }
 
+    public function testNobodyHasToOpenKanboardBeforePorchKnowsWhoseHostItIs(): void
+    {
+        foreach (['Porch,Files,Early', 'Files,Porch,Early', 'Early,Porch,Files'] as $order) {
+            foreach (['files.example', 'docs.files.example'] as $host) {
+                $this->start($order);
+                [$status, $body] = $this->get($host, '/privacy');
+                $first = str_starts_with($order, 'Files') ? [200, 'FILE /privacy'] : [503, 'This page can\'t be shown right now. Try again in a minute.'];
+                $this->assertSame($first, [$status, $body], "$order $host: the page is never shown there");
+                $this->assertSame([200, 'FILE /v1/a'], $this->get($host, '/v1/a'), "$order $host");
+                $this->stop();
+
+                // The other plugin is removed, so the page gets its domain back.
+                $this->serve('Porch,Early');
+                $this->assertStringContainsString($host === 'files.example' ? 'Privacy · Sunroom' : 'There is no page here.', $this->get($host, '/privacy')[1]);
+                $this->tearDown();
+            }
+        }
+        $this->work = '';
+        $this->server = null;
+    }
+
+    private function stop(): void
+    {
+        proc_terminate($this->server);
+        proc_close($this->server);
+    }
+
     public function testAnErrorElsewhereDoesNotOpenKanboardOnAVisitorsDomain(): void
     {
         $this->start('Porch,Broken');
@@ -125,8 +152,7 @@ final class FrontTest extends TestCase
         $this->serve(str_replace(',Broken', '', $order));
         $this->assertStringEndsWith('SEEDED', $this->get('kb.example', '/seed')[1], (string) file_get_contents($this->work . '/server.log'));
         if (str_contains($order, 'Broken')) {
-            proc_terminate($this->server);
-            proc_close($this->server);
+            $this->stop();
             $this->serve($order);
         }
     }

@@ -65,12 +65,17 @@ final class Entrance extends Router
         }
         try {
             if (basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 'index.php') {
-                $owner = $container['porchDomains']->owner($host);
-                if ($owner === null) {
-                    self::loadOthers($container);
-                    self::receive($container);
-                } elseif (!isset($container['pluginLoader']->getPlugins()[$owner])) {
+                $domains = $container['porchDomains'];
+                $owner = $domains->owner($host);
+                if ($owner !== null && !isset($container['pluginLoader']->getPlugins()[$owner])) {
                     $container['pluginLoader']->initializePlugin($owner); // an administrator gave it this host, and it answers while it loads
+                }
+                self::loadOthers($container);
+                $domains->learn(); // what was written down may be from before an administrator changed something
+                if ($domains->owner($host) === null) {
+                    self::receive($container);
+                } elseif ($owner === null) {
+                    self::send(Door::broken()); // its plugin did not see this request, but it gets the next one
                 }
             }
         } catch (Throwable $e) {

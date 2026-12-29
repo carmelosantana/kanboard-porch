@@ -87,7 +87,8 @@ thrown away. One case is out of its reach: a plugin that loads *before* Porch an
 
 **A host of another plugin.** Some plugins have a host of their own that an administrator sets, such as Stowage's for
 files. They tell Porch through the hook `porch:hosts`. Porch refuses that name and every name below it as a page's domain,
-and if a page had it before, the administrator's choice wins.
+and if a page had it before, the administrator's choice wins. Porch writes down whose host it is and looks again at each
+visit. The first visit after a change can get "try again in a minute" once.
 
 **Set the application URL** in Kanboard's settings. That host always stays Kanboard's, whatever anyone claims.
 
