@@ -85,6 +85,10 @@ that load after Porch see a visit to Kanboard's start page instead of the visito
 thrown away. One case is out of its reach: a plugin that loads *before* Porch and answers right then, inside its
 `initialize()`. A plugin that has addresses of its own should answer from the router instead, as Kanboard does.
 
+**A host of another plugin.** Some plugins have a host of their own that an administrator sets, such as Stowage's for
+files. They tell Porch through the hook `porch:hosts`. Porch refuses that name and every name below it as a page's domain,
+and if a page had it before, the administrator's choice wins.
+
 **Set the application URL** in Kanboard's settings. That host always stays Kanboard's, whatever anyone claims.
 
 **When this server is down**, a proxy or CDN in front of it may show the last copy for a day (`stale-if-error`), if it
@@ -125,6 +129,13 @@ $this->hook->on('porch:kinds', fn (): array => [[
     'setup' => fn (array $page): string => …,       // optional: where its content is chosen
     'changed' => fn (array $page, string $what) => …, // optional: created, updated, published, unpublished, moved, removed
 ]]);
+```
+
+A plugin with a host of its own says so, and answers for it inside `initialize()`. Before it saves such a host, it asks
+`$this->container['porchDomains']->within($host)` for domains that pages have there already, and calls `learn()` afterwards:
+
+```php
+$this->hook->on('porch:hosts', fn (): array => [['host' => 's3.example.com', 'plugin' => 'Stowage']]); // and all names below it
 ```
 
 `answer` gets the row of the page and what a visitor asked for: `method` (`GET` or `POST`), `path` (`/`, `/history`),

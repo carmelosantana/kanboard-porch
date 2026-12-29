@@ -55,6 +55,38 @@ final class DomainsTest extends PorchTestCase
         $this->assertSame(404, $this->visit('https://status.sunroom.example/')['status']);
     }
 
+    public function testAHostThatAnAdministratorGaveToAnotherPluginIsNotForPages(): void
+    {
+        $id = $this->live($this->managed());
+        $early = $this->working($id, 'docs.files.example');
+        $claimed = $this->container['porchActions']->addDomain($id, 'files.example')['domain'];
+        $this->dns['_porch.files.example'] = [$claimed['proof']['value']];
+        $this->assertSame('https://docs.files.example/', $this->address($id));
+        $this->assertSame([['docs.files.example'], ['docs.files.example'], []], array_map($this->container['porchDomains']->within(...), ['files.example', 'Docs.Files.example.', 'les.example']));
+
+        $theirs = [['host' => 'Files.example', 'plugin' => 'Stowage']];
+        $this->container['hook']->on('porch:hosts', function () use (&$theirs): array { return $theirs; });
+        foreach (['files.example', 'a.files.example', 'FILES.example.'] as $host) {
+            try {
+                $this->container['porchActions']->addDomain($id, $host);
+                $this->fail('took ' . $host);
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString('Stowage', $e->getMessage());
+            }
+        }
+        $this->assertSame(['waiting', 'taken'], $this->state($claimed['id']), 'a claim from before is not granted');
+        $this->assertNull($this->container['porchDomains']->holder('files.example'));
+        $this->assertSame(404, $this->visit('https://docs.files.example/')['status'], 'nor is a page shown');
+        $this->assertSame('https://kb.example/porch/sunroom', $this->address($id));
+        $this->assertSame([], $this->container['porchDomains']->shown());
+        $this->assertNotNull($this->container['porchActions']->addDomain($id, 'otherfiles.example')['domain']);
+
+        $theirs = [];
+        $this->container['porchDomains']->learn();
+        $this->assertSame('All good.', $this->visit('https://docs.files.example/')['body'], 'it comes back when the host is free again');
+        $this->assertSame($early, (int) $this->container['porchDomains']->holder('docs.files.example')['id']);
+    }
+
     public function testRemovingTheProjectLeavesNoWayIn(): void
     {
         $project = $this->managed();

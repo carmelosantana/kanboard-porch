@@ -33,6 +33,10 @@ final class Domains extends Base
         if ($host === '' && trim($typed) !== '' && !function_exists('idn_to_ascii')) {
             return ['refused' => e('Enter the domain in its DNS form, which starts with xn--. This server can\'t translate it.')];
         }
+        $this->learn();
+        if ($this->owner($host) !== null) {
+            return ['refused' => e('That domain already belongs to %s on this server.', $this->owner($host))];
+        }
         if (!self::isName($host) || $host === $home || str_contains($typed, ':')) {
             return ['refused' => $host === $home ? e('This is Kanboard\'s own address.') : e('Enter a domain such as status.example.com, without https:// or a slash.')];
         }
@@ -66,20 +70,64 @@ final class Domains extends Base
         return $host === '' || $host === $this->porchSettings->home() ? null : ($this->db->table(self::TABLE)->eq('held', $host)->findOne() ?: null);
     }
 
+    /**
+     * Another plugin may have a host of its own, such as Stowage's for files, chosen by an administrator. That choice
+     * comes before a manager's claim. It is written down, because a request may arrive before that plugin is loaded.
+     */
+    public function learn(): void
+    {
+        $hosts = [];
+        foreach ($this->hook->getListeners('porch:hosts') as $listener) {
+            foreach (is_callable($listener) ? (array) $listener() : [] as $said) {
+                $host = self::plain((string) ($said['host'] ?? ''));
+                if ($host !== '' && preg_match('/\A[A-Za-z][A-Za-z0-9]*\z/', (string) ($said['plugin'] ?? '')) === 1) {
+                    $hosts[$host] = $said['plugin'];
+                }
+            }
+        }
+        $this->porchSettings->lend($hosts);
+    }
+
+    /** The plugin that has this host or one above it, or null. */
+    public function owner(string $host): ?string
+    {
+        foreach ($this->porchSettings->lent() as $theirs => $plugin) {
+            if ($host === (string) $theirs || str_ends_with($host, '.' . $theirs)) {
+                return $plugin;
+            }
+        }
+
+        return null;
+    }
+
+    /** For a plugin whose administrator wants a host: the proven domains that are this host or below it. @return list<string> */
+    public function within(string $host): array
+    {
+        $host = self::plain($host);
+
+        return array_values(array_filter($this->db->table(self::TABLE)->notNull('held')->findAllByColumn('held'), static fn (string $held): bool => $held === $host || str_ends_with($held, '.' . $host)));
+    }
+
     /** The newest domain that the page can be opened at. */
     public function working(int $page): ?array
     {
-        return $this->db->table(self::TABLE)->eq('page_id', $page)->notNull('held')->notNull('seen_at')->desc('proven_at')->desc('id')->findOne() ?: null;
+        return array_find($this->db->table(self::TABLE)->eq('page_id', $page)->notNull('held')->notNull('seen_at')->desc('proven_at')->desc('id')->findAll(), fn (array $domain): bool => $this->owner($domain['held']) === null);
     }
 
     /**
      * Looks for our word in DNS, and once the domain is proven, whether it leads here.
      *
-     * @return array{found: string, moved: bool} found: proven, missing, other (somebody else's word is there), silent
+     * @return array{found: string, moved: bool} found: taken (another plugin has that host), proven, missing, other (somebody else's word is there), silent
      *         (nobody answered) or gone (the claim was removed meanwhile); moved: whether the page has a new address
      */
     public function check(array $domain, int $now): array
     {
+        $this->learn();
+        if ($this->owner($domain['host']) !== null) {
+            $this->db->table(self::TABLE)->eq('id', $domain['id'])->update(['asked_at' => $now, 'found' => 'taken']);
+
+            return ['found' => 'taken', 'moved' => false];
+        }
         $found = ($this->porchDns)('_porch.' . $domain['host'], 'TXT');
         $answer = match (true) {
             $found === false => 'silent',
@@ -202,7 +250,7 @@ final class Domains extends Base
     {
         $hosts = [];
         foreach ($this->db->table(self::TABLE)->gte('points', (int) $pointing)->notNull('held')->notNull('page_id')->asc('id')->findAll() as $domain) {
-            if ($this->porchPages->isLive($this->porchPages->find((int) $domain['page_id']))) {
+            if ($this->owner($domain['held']) === null && $this->porchPages->isLive($this->porchPages->find((int) $domain['page_id']))) {
                 $hosts[] = $domain['held'];
             }
         }

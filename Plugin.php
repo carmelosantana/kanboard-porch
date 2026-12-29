@@ -56,6 +56,7 @@ class Plugin extends Base
             'run' => fn (int $deadline, string $trigger): array => $this->container['porchDomains']->round($deadline),
         ]]);
         $this->dispatcher->addListener('app.bootstrap', $this->loadAssets(...), -10); // after Harbor's kit
+        $this->dispatcher->addListener('app.bootstrap', fn () => $this->container['porchDomains']->learn(), -10);
         Entrance::alone($this->container); // last, because it answers with everything above
     }
 

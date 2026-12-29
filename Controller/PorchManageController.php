@@ -81,6 +81,7 @@ final class PorchManageController extends BaseController
             $domain = $this->porchActions->checkDomain($this->theDomain($page))['domain'];
             $domain['state'] === 'waiting' ? $this->flash->failure(match ($domain['found']) {
                 'silent' => t('No name server answered. Try again in a few minutes.'),
+                'taken' => t('Another plugin on this server uses that domain. Ask your administrator.'),
                 'other' => t('There is a porch= record, but with another value. Copy it again from below.'),
                 default => t('The record is not there yet. It can take up to an hour after you entered it. Porch keeps looking by itself for a week.'),
             }) : $this->flash->success($domain['state'] === 'works' ? t('The page shows there now.') : ($domain['points'] ? t('The domain is yours and leads here. Its certificate is not ready yet.') : t('The domain is yours. The page shows there as soon as it points here.')));

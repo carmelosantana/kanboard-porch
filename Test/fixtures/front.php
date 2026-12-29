@@ -38,6 +38,7 @@ $whole = '<?php namespace Kanboard\Plugin\%1$s; class Plugin extends \Kanboard\C
 $does = [
     'Eager' => 'echo " "; $r = new \Kanboard\Core\Http\Request($this->container); if (isset($_GET["early"]) || $this->request->getStringParam("early") || $r->getStringParam("early") || str_contains($_SERVER["REQUEST_URI"], "early") || isset($_SERVER["HTTP_X_EARLY"]) || $_COOKIE || $_SERVER["HTTP_HOST"] !== "kb.example") { http_response_code(200); echo "EARLY"; exit; }',
     'Rude' => 'if (filter_input(INPUT_GET, "early") !== null) { while (@ob_end_clean()); header("X-Early: 1"); http_response_code(200); echo "EARLY"; @ob_flush(); exit; }',
+    'Files' => '$this->hook->on("porch:hosts", fn (): array => [["host" => "files.example", "plugin" => "Files"]]); if (str_ends_with($_SERVER["HTTP_HOST"], "files.example")) { echo "FILE " . $_SERVER["REQUEST_URI"]; exit; }',
     'Half' => '$this->hook->on("porch:kinds", fn (): array => [["kind" => "uptime", "plugin" => "Half", "title" => "Half", "about" => "", "answer" => fn (): array => ["type" => "text/plain", "body" => "HALF"], "query" => []]]); throw new \RuntimeException("half");',
 ];
 foreach ($does as $name => $do) {
@@ -64,7 +65,7 @@ if ($_SERVER['REQUEST_URI'] === '/seed') {
     $container['configModel']->save(['application_url' => 'http://kb.example/']);
     $project = $container['projectModel']->create(['name' => 'Sunroom']);
     $page = (int) $container['db']->table('porch_pages')->persist(['project_id' => $project, 'kind' => 'uptime', 'slug' => 'sunroom', 'title' => 'Sunroom', 'intro' => '', 'published_at' => 1, 'created_by' => 1, 'created_at' => 1]);
-    foreach (['status.example' => $page, 'old.example' => null] as $host => $of) {
+    foreach (['status.example' => $page, 'old.example' => null, 'files.example' => $page, 'docs.files.example' => null] as $host => $of) {
         $container['db']->table('porch_domains')->insert(['project_id' => $project, 'page_id' => $of, 'host' => $host, 'held' => $host, 'token' => 'x', 'created_at' => 1]);
     }
     exit($page > 0 ? 'SEEDED' : 'NO PAGE');

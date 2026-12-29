@@ -89,6 +89,22 @@ final class FrontTest extends TestCase
         $this->server = null;
     }
 
+    public function testAHostGivenToAnotherPluginIsAnsweredByItAlone(): void
+    {
+        foreach (['Porch,Files,Early', 'Files,Porch,Early', 'Early,Porch,Files'] as $order) {
+            $this->start($order);
+            $this->assertStringEndsWith('KANBOARD', $this->get('kb.example', '/')[1]); // Porch hears of the host
+            foreach (['files.example', 'docs.files.example'] as $host) {
+                $this->assertSame([200, 'FILE /v1/a?early=1'], $this->get($host, '/v1/a?early=1'), "$order $host");
+                $this->assertSame([404, 'There is no page here.'], $this->get($host . ':8443', '/login?early=1'), "$order: what it leaves is not Kanboard's");
+            }
+            $this->assertNotSame('FILE', substr($this->get('status.example', '/v1/a')[1], 0, 4));
+            $this->tearDown();
+        }
+        $this->work = '';
+        $this->server = null;
+    }
+
     public function testAnErrorElsewhereDoesNotOpenKanboardOnAVisitorsDomain(): void
     {
         $this->start('Porch,Broken');

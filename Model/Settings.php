@@ -37,6 +37,21 @@ final class Settings extends Base
         return $this->read('porch_target') ?: $this->home();
     }
 
+    /** Hosts that an administrator gave to another plugin, with all names below them. @return array<string, string> host => plugin */
+    public function lent(): array
+    {
+        return array_filter((array) json_decode($this->read('porch_lent'), true), is_string(...));
+    }
+
+    /** @param array<string, string> $hosts */
+    public function lend(array $hosts): void
+    {
+        ksort($hosts);
+        if ($hosts !== $this->lent()) {
+            $this->configModel->save(['porch_lent' => json_encode($hosts, JSON_THROW_ON_ERROR)]);
+        }
+    }
+
     /** What a proxy sends to learn the domains. Made on first use. */
     public function key(): string
     {

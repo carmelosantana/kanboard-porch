@@ -60,6 +60,9 @@ final class Door extends Base
     private function respond(?array $domain, string $dir, string $path, string $method, array $server, array $query, callable $read): array
     {
         if ($domain !== null) {
+            if ($this->porchDomains->owner((string) $domain['held']) !== null) {
+                return self::nothing(); // its plugin had its chance to answer
+            }
             if (preg_match('~\A' . Domains::PROOF . '([0-9a-f]{32})\z~', $path, $asked) === 1) {
                 return self::plain(200, $this->porchDomains->proof((string) $domain['held'], $asked[1]));
             }

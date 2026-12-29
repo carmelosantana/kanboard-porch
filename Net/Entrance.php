@@ -53,7 +53,8 @@ final class Entrance extends Router
             return;
         }
         try {
-            if ($container['porchDomains']->holder(Domains::plain((string) ($_SERVER['HTTP_HOST'] ?? ''))) === null) {
+            $host = Domains::plain((string) ($_SERVER['HTTP_HOST'] ?? ''));
+            if ($container['porchDomains']->holder($host) === null) {
                 return;
             }
         } catch (Throwable $e) {
@@ -64,8 +65,13 @@ final class Entrance extends Router
         }
         try {
             if (basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 'index.php') {
-                self::loadOthers($container);
-                self::receive($container);
+                $owner = $container['porchDomains']->owner($host);
+                if ($owner === null) {
+                    self::loadOthers($container);
+                    self::receive($container);
+                } elseif (!isset($container['pluginLoader']->getPlugins()[$owner])) {
+                    $container['pluginLoader']->initializePlugin($owner); // an administrator gave it this host, and it answers while it loads
+                }
             }
         } catch (Throwable $e) {
             $container['logger']->error('Porch: a visitor could not be answered (' . get_class($e) . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . ')');
