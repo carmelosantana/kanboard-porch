@@ -16,6 +16,7 @@ final class FrontTest extends TestCase
     private $server = null;
     /** @var list<string> for PHP */
     private array $with = [];
+    private string $die = '';
 
     protected function tearDown(): void
     {
@@ -131,12 +132,20 @@ final class FrontTest extends TestCase
         $this->server = null;
     }
 
-    /** @return array<string, array{string, string, string, int}> */
+    /** @return array<string, array{0: string, 1: string, 2: string, 3: int, 4?: string}> */
     public static function endings(): array
     {
         $all = [];
-        foreach (['Porch,Stuck,Late', 'Porch,Late,Stuck', 'Late,Porch,Stuck', 'Stuck,Porch,Late', 'Late,Stuck,Porch', 'Porch,Late,Broken', 'Late,Porch,Broken', 'Porch,Late,Fatal'] as $order) {
+        foreach (['Porch,Stuck,Late', 'Porch,Late,Stuck', 'Late,Porch,Stuck', 'Stuck,Porch,Late', 'Late,Stuck,Porch', 'Porch,Late,Broken', 'Late,Porch,Broken'] as $order) {
             $all[$order] = [$order, 'status.example', '/privacy?late=1', 503];
+        }
+        foreach (['memory', 'time', 'user', 'compile'] as $how) {
+            foreach (['Porch,Late,Fatal', 'Late,Porch,Fatal'] as $order) {
+                $all["$order $how"] = [$order, 'status.example', '/privacy?late=1', 503, $how];
+            }
+            foreach (['/', '/template'] as $path) {
+                $all["Late,Porch,Crash $how $path"] = ['Late,Porch,Crash', 'status.example', $path . '?late=1', 503, $how];
+            }
         }
         foreach (['Porch,Late,Rude', 'Late,Porch,Rude', 'Late,Porch,Pushy', 'Late,Porch,Eager'] as $order) {
             $all[$order . ' ends it'] = [$order, 'status.example', '/privacy?late=1&early=go', $order === 'Late,Porch,Eager' ? 200 : 503];
@@ -150,9 +159,10 @@ final class FrontTest extends TestCase
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('endings')]
-    public function testHoweverARequestEndsNobodyAddsToItOrLearnsWhoCame(string $order, string $host, string $path, int $status): void
+    public function testHoweverARequestEndsNobodyAddsToItOrLearnsWhoCame(string $order, string $host, string $path, int $status, string $die = ''): void
     {
         $this->with = ['-d', 'display_errors=1'];
+        $this->die = $die;
         $this->start($order);
         file_put_contents($this->work . '/late.txt', '');
         [$got, $body] = $this->get($host, $path, 'Cookie: late=1');
@@ -160,7 +170,7 @@ final class FrontTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/Location|Set-Cookie|X-Late|X-Early/i', implode("\n", $this->headers));
         $this->assertStringContainsString('Content-Security-Policy', implode("\n", $this->headers));
         $status === 503 && $this->assertSame('This page can\'t be shown right now. Try again in a minute.', $body);
-        $this->assertDoesNotMatchRegularExpression('/LATE|EARLY|STUCK|KANBOARD|Fatal error/', $body);
+        $this->assertDoesNotMatchRegularExpression('/LATE|EARLY|STUCK|KANBOARD|Fatal error|SECRET/', $body);
         $said = (string) file_get_contents($this->work . '/late.txt');
         str_starts_with($order, 'Porch') || $this->assertStringContainsString('shutdown kb.example', $said); // else it may not be loaded yet
         $this->assertDoesNotMatchRegularExpression('/status|late|fa/', $said);
@@ -253,6 +263,17 @@ final class FrontTest extends TestCase
         $this->assertSame('KANBOARD FAILED', $this->get('kb.example', '/login')[1]);
     }
 
+    public function testAWarningIsNotPartOfThePage(): void
+    {
+        $this->with = ['-d', 'display_errors=1'];
+        $this->start('Porch,Crash');
+        [$status, $body] = $this->get('status.example', '/warn');
+        $this->assertSame(200, $status);
+        $this->assertStringContainsString('before after', $body);
+        $this->assertStringNotContainsString('Undefined', $body);
+        $this->assertStringContainsString('Undefined variable $nothing', (string) file_get_contents($this->work . '/server.log'));
+    }
+
     private function start(string $order): void
     {
         if (!extension_loaded('pdo_sqlite') || !function_exists('proc_open')) {
@@ -274,7 +295,7 @@ final class FrontTest extends TestCase
     private function serve(string $order): void
     {
         $out = ['file', $this->work . '/server.log', 'a'];
-        $this->server = proc_open([PHP_BINARY, ...$this->with, '-S', $this->at, __DIR__ . '/fixtures/front.php'], [['file', '/dev/null', 'r'], $out, $out], $pipes, getcwd(), ['WORK' => $this->work, 'ORDER' => $order] + getenv());
+        $this->server = proc_open([PHP_BINARY, ...$this->with, '-S', $this->at, __DIR__ . '/fixtures/front.php'], [['file', '/dev/null', 'r'], $out, $out], $pipes, getcwd(), ['WORK' => $this->work, 'ORDER' => $order, 'DIE' => $this->die] + getenv());
         for ($i = 0; $i < 100 && !@stream_socket_client('tcp://' . $this->at, timeout: 1); $i++) {
             usleep(50000);
         }

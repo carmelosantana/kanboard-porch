@@ -83,10 +83,14 @@ in links and feeds.
 loading plugins, so another plugin's own addresses and `jsonrpc.php` don't exist there, whichever plugin comes first. Plugins
 that load after Porch see a visit to Kanboard's start page instead of the visitor, and what they say while they load is
 thrown away. What stays out of its reach is a plugin that handles requests inside its own `initialize()`: if it loads
-*before* Porch, it can answer on such a domain, also at the end of a request that a fatal error stopped, and if it loads after, it can still act on a request that it reads behind
+*before* Porch, it can answer on such a domain, and if it loads after, it can still act on a request that it reads behind
 PHP's variables. Porch throws away what it says then, and what it adds when the request ends, unless it sets out to get
-around that. A plugin that has addresses of its own should answer from the router
-instead, as Kanboard does.
+around that. A plugin that has addresses of its own should answer from the router instead, as Kanboard does.
+
+This holds when a request ends early too, also through a fatal error: the visitor gets "This page can't be shown right now".
+Two rare cases are left. A plugin that sets headers inside `initialize()` and then runs out of memory there sends them. And
+when a fatal error happens inside an output buffer that a plugin opened itself, a plugin that loaded before Porch can add
+headers as the request ends.
 
 Porch sends its pages past PHP's own output buffers, so `zlib.output_compression` does nothing for them. Let the web server or
 the proxy compress them.

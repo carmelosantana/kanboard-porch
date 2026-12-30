@@ -5,6 +5,7 @@ namespace Kanboard\Plugin\Porch\Net;
 use DirectoryIterator;
 use Kanboard\Core\Http\Request;
 use Kanboard\Core\Http\Router;
+use Kanboard\Core\Template;
 use Kanboard\Plugin\Porch\Model\Domains;
 use Pimple\Container;
 use Throwable;
@@ -30,15 +31,20 @@ final class Entrance extends Router
         $this->delegate->dispatch();
     }
 
-    /** Ends the request if it is for a public page. A second call in one request does nothing. */
-    public static function receive(Container $container): void
+    /**
+     * Ends the request if it is for a public page. A second call in one request does nothing.
+     *
+     * @param ?array{array, array} $visitor what PHP said in $_SERVER and $_GET, when it no longer does
+     */
+    public static function receive(Container $container, ?array $visitor = null): void
     {
         if (self::$asked || PHP_SAPI === 'cli') {
             return;
         }
         self::$asked = true;
-        ini_set('display_errors', '0');
-        $answer = $container['porchDoor']->answer($_SERVER, $_GET, static fn (int $most): string => (string) file_get_contents('php://input', length: $most + 1));
+        $visitor === null && ini_set('display_errors', '0');
+        [$server, $query] = $visitor ?? [$_SERVER, $_GET];
+        $answer = $container['porchDoor']->answer($server, $query, static fn (int $most): string => (string) file_get_contents('php://input', length: $most + 1));
         if ($answer !== null) {
             self::send($answer);
         }
@@ -93,10 +99,11 @@ final class Entrance extends Router
                     public function __destruct() { ($this->end)(); }
                 };
                 register_shutdown_function($end);
+                $visitor = [$_SERVER, $_GET];
                 self::loadOthers($container);
                 $domains->learn(); // what was written down may be from before an administrator changed something
                 if ($domains->owner($host) === null) {
-                    self::receive($container);
+                    self::receive($container, $visitor);
                 } elseif ($owner === null) {
                     self::send(Door::broken()); // its plugin did not see this request, but it gets the next one
                 }
@@ -111,26 +118,27 @@ final class Entrance extends Router
     /**
      * What Kanboard's loader would do next. A plugin may answer while it loads, so until all are there none of them hears
      * of the visitor: they see somebody open Kanboard's start page. If one ends the request all the same, whatever it said
-     * is thrown away.
+     * is thrown away. PHP does not hear of the visitor again after this. Porch hands on what a page needs to know.
      */
     private static function loadOthers(Container $container): void
     {
-        $visitor = [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST];
+        self::pretend($container['porchSettings']->home());
+        self::askAgain($container);
         Outlet::hold();
-        try {
-            self::pretend($container['porchSettings']->home());
-            self::askAgain($container);
-            $loader = $container['pluginLoader'];
-            foreach (new DirectoryIterator(PLUGINS_DIR) as $folder) {
-                $name = $folder->getFilename();
-                if ($folder->isDir() && !str_starts_with($name, '.') && $name !== 'Porch' && !isset($loader->getPlugins()[$name]) && !isset($loader->getIncompatiblePlugins()[$name])) {
-                    $loader->initializePlugin($name);
-                }
+        $loader = $container['pluginLoader'];
+        foreach (new DirectoryIterator(PLUGINS_DIR) as $folder) {
+            $name = $folder->getFilename();
+            if ($folder->isDir() && !str_starts_with($name, '.') && $name !== 'Porch' && !isset($loader->getPlugins()[$name]) && !isset($loader->getIncompatiblePlugins()[$name])) {
+                $loader->initializePlugin($name);
+                Outlet::hold();
             }
-            Outlet::clear() || self::send(Door::broken());
-        } finally {
-            [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST] = $visitor;
-            self::askAgain($container);
+        }
+        Outlet::clear() || self::send(Door::broken());
+        set_error_handler(Outlet::note(...));
+        $before = $container['template'];
+        if ($before::class === Template::class) {
+            unset($container['template']);
+            $container['template'] = new Pen($before, $container['helper']);
         }
     }
 

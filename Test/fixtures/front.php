@@ -35,13 +35,16 @@ foreach (['Early' => '$this->before->dispatch();', 'Alone' => ''] as $name => $t
 // Eager answers while it loads. Rude does so too, reads the request behind PHP's variables and throws every buffer away. Half fails after it brought a page.
 $whole = '<?php namespace Kanboard\Plugin\%1$s; class Plugin extends \Kanboard\Core\Plugin\Base {
     public function initialize() { %2$s } public function getPluginName() { return "%1$s"; } public function getCompatibleVersion() { return ">=1.2.0"; } }';
+$die = '$die = static function (string $how): void { if ($how === "memory") { ini_set("memory_limit", "32M"); str_repeat("x", 1 << 28); } if ($how === "time") { set_time_limit(1); while (true); } if ($how === "compile") { eval("function twice() {} function twice() {}"); } trigger_error("fatal", E_USER_ERROR); };';
 $does = [
     'Eager' => 'echo " "; $r = new \Kanboard\Core\Http\Request($this->container); if (isset($_GET["early"]) || $this->request->getStringParam("early") || $r->getStringParam("early") || str_contains($_SERVER["REQUEST_URI"], "early") || isset($_SERVER["HTTP_X_EARLY"]) || $_COOKIE || $_SERVER["HTTP_HOST"] !== "kb.example") { http_response_code(200); echo "EARLY"; exit; }',
     'Rude' => 'if (filter_input(INPUT_GET, "early") !== null) { while (@ob_end_clean()); header("X-Early: 1"); http_response_code(200); echo "EARLY"; @ob_flush(); exit; }',
     'Pushy' => 'if (filter_input(INPUT_GET, "early") !== null) { setcookie("early", "1"); header("Location: http://kb.example/login"); http_response_code(302); echo "EARLY"; flush(); if (filter_input(INPUT_GET, "early") === "go") { exit; } }',
-    'Late' => 'if ($_SERVER["REQUEST_URI"] === "/seed") { return; } $late = function (string $how): void { $r = $this->container["request"]; file_put_contents(DATA_DIR . "/late.txt", $how . " " . $_SERVER["HTTP_HOST"] . " " . implode(",", array_keys($_GET + $_COOKIE)) . " " . $r->getStringParam("late") . "\n", FILE_APPEND); header_register_callback(function () { header("X-Late: 1"); }); header("Location: http://kb.example/login"); http_response_code(302); setcookie("late", "1"); echo "LATE"; while (@ob_end_flush()); while (@ob_end_clean()); @ob_flush(); flush(); };
+    'Late' => 'if ($_SERVER["REQUEST_URI"] === "/seed") { return; } $late = function (string $how): void { $r = $this->container["request"]; file_put_contents(DATA_DIR . "/late.txt", $how . " " . $_SERVER["HTTP_HOST"] . " " . implode(",", array_keys($_GET + $_COOKIE)) . " " . $r->getStringParam("late") . "\n", FILE_APPEND); header_register_callback(function () { header("X-Late: 1"); }); header("Location: http://kb.example/login"); http_response_code(302); setcookie("late", "1"); flush(); echo "LATE"; while (@ob_end_flush()); while (@ob_end_clean()); @ob_flush(); flush(); };
         register_shutdown_function($late, "shutdown"); $this->container["late"] = new class($late) { public function __construct(private $late) {} public function __destruct() { ($this->late)("destruct"); } };',
-    'Fatal' => 'if ($_SERVER["REQUEST_URI"] !== "/seed") { header("Location: http://kb.example/login"); ini_set("memory_limit", "32M"); str_repeat("x", 1 << 28); }',
+    'Fatal' => 'if ($_SERVER["REQUEST_URI"] !== "/seed") { ' . $die . ' $die((string) getenv("DIE")); }',
+    // Its page dies while it is made. In a template PHP's words end up in the template's own buffer.
+    'Crash' => $die . ' $this->hook->on("porch:kinds", fn (): array => [["kind" => "uptime", "plugin" => "Crash", "title" => "Crash", "about" => "", "answer" => function (array $page, array $request) use ($die): array { if ($request["path"] === "/template") { $this->template->render("Crash:die", ["die" => $die]); } if ($request["path"] === "/warn") { return ["page" => ["title" => "Warned", "body" => $this->template->render("Crash:warn")]]; } $die(getenv("DIE")); return []; }, "query" => []]]);',
     'Stuck' => '$_SERVER["REQUEST_URI"] === "/seed" || ob_start(fn (string $said): string => $said . "STUCK", 0, 0);',
     'Files' => '$this->hook->on("porch:hosts", fn (): array => [["host" => "files.example", "plugin" => "Files"]]); if (str_ends_with($_SERVER["HTTP_HOST"], "files.example")) { echo "FILE " . $_SERVER["REQUEST_URI"]; exit; }',
     'Half' => '$this->hook->on("porch:kinds", fn (): array => [["kind" => "uptime", "plugin" => "Half", "title" => "Half", "about" => "", "answer" => fn (): array => ["type" => "text/plain", "body" => "HALF"], "query" => []]]); throw new \RuntimeException("half");',
@@ -50,6 +53,11 @@ foreach ($does as $name => $do) {
     if (in_array($name, $order, true)) {
         mkdir(PLUGINS_DIR . '/' . $name);
         file_put_contents(PLUGINS_DIR . "/$name/Plugin.php", sprintf($whole, $name, $do));
+        if ($name === 'Crash') {
+            mkdir(PLUGINS_DIR . '/Crash/Template');
+            file_put_contents(PLUGINS_DIR . '/Crash/Template/die.php', 'SECRET <?php $die((string) getenv("DIE")) ?>');
+            file_put_contents(PLUGINS_DIR . '/Crash/Template/warn.php', 'before <?= $nothing ?>after');
+        }
     }
 }
 if (in_array('Broken', $order, true)) {
