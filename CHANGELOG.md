@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 — 2026-12-30
 
 - Public pages for a project, answered before a session opens: no cookie, no login, a strict content policy.
 - Other plugins register the kinds of page there are. Lookout brings uptime.
