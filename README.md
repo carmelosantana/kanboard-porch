@@ -84,8 +84,12 @@ loading plugins, so another plugin's own addresses and `jsonrpc.php` don't exist
 that load after Porch see a visit to Kanboard's start page instead of the visitor, and what they say while they load is
 thrown away. What stays out of its reach is a plugin that handles requests inside its own `initialize()`: if it loads
 *before* Porch, it can answer on such a domain, and if it loads after, it can still act on a request that it reads behind
-PHP's variables, though its answer goes nowhere. A plugin that has addresses of its own should answer from the router
+PHP's variables. Porch throws away what it says then, and what it adds when the request ends, unless it sets out to get
+around that. A plugin that has addresses of its own should answer from the router
 instead, as Kanboard does.
+
+Porch sends its pages past PHP's own output buffers, so `zlib.output_compression` does nothing for them. Let the web server or
+the proxy compress them.
 
 **A host of another plugin.** Some plugins have a host of their own that an administrator sets, such as Stowage's for
 files. They tell Porch through the hook `porch:hosts`. Porch refuses that name and every name below it as a page's domain,

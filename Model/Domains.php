@@ -263,7 +263,7 @@ final class Domains extends Base
     {
         $host = (string) preg_replace('/:\d*\z/', '', mb_strtolower(trim($host)));
         if ($host !== '' && preg_match('/[^\x20-\x7e]/', $host) === 1) {
-            $host = function_exists('idn_to_ascii') ? (string) idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46) : '';
+            $host = function_exists('idn_to_ascii') ? (string) idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46) : '';
         }
 
         return rtrim($host, '.'); // last, because other scripts have dots of their own

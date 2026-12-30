@@ -14,6 +14,8 @@ final class FrontTest extends TestCase
     private array $headers = [];
     /** @var resource|null */
     private $server = null;
+    /** @var list<string> for PHP */
+    private array $with = [];
 
     protected function tearDown(): void
     {
@@ -88,17 +90,67 @@ final class FrontTest extends TestCase
         $this->assertStringContainsString('Privacy · Sunroom', $this->get('status.example', '/privacy')[1]);
     }
 
+    public function testNothingIsAddedOnceTheAnswerIsThere(): void
+    {
+        foreach (['Porch,Late', 'Late,Porch', 'Porch,Late,Early'] as $order) {
+            $this->start($order);
+            file_put_contents($this->work . '/late.txt', '');
+            foreach (['status.example' => ['/privacy' => 200, '/login' => 404], 'old.example' => ['/' => 404]] as $host => $paths) {
+                foreach ($paths as $path => $status) {
+                    [$got, $body] = $this->get($host, $path . '?late=1', 'Cookie: late=1');
+                    $this->assertSame($status, $got, "$order $host$path");
+                    $this->assertDoesNotMatchRegularExpression('/LATE|KANBOARD/', $body, "$order $host$path");
+                    $this->assertDoesNotMatchRegularExpression('/Location|Set-Cookie|X-Late/i', implode("\n", $this->headers), "$order $host$path");
+                    $status === 200 && $this->assertStringEndsWith("</html>\n", $body);
+                }
+            }
+            if (str_starts_with($order, 'Porch')) {
+                $said = (string) file_get_contents($this->work . '/late.txt');
+                $this->assertStringContainsString('shutdown kb.example', $said);
+                $this->assertDoesNotMatchRegularExpression('/status|old|late/', $said, 'and it does not learn who came');
+            }
+            $this->tearDown();
+        }
+        $this->work = '';
+        $this->server = null;
+    }
+
+    public function testNothingIsAddedWhenPhpHoldsTheAnswerBack(): void
+    {
+        foreach (['zlib.output_compression=1', 'output_buffering=65536', 'output_handler=ob_gzhandler'] as $setting) {
+            foreach (['Porch,Late', 'Late,Porch'] as $order) {
+                $this->with = ['-d', $setting];
+                $this->start($order);
+                [$status, $body] = $this->get('status.example', '/privacy', 'Accept-Encoding: gzip');
+                $said = implode("\n", $this->headers) . $body;
+                $this->assertSame(200, $status, $setting . $order);
+                $this->assertStringContainsString('Privacy · Sunroom', $body, $setting . $order);
+                $this->assertDoesNotMatchRegularExpression('/Location|Set-Cookie|X-Late|LATE|Content-Encoding/', $said, $setting . $order);
+                $this->tearDown();
+            }
+        }
+        $this->work = '';
+        $this->server = null;
+    }
+
+    public function testABufferThatNobodyCanRemoveEndsInARefusal(): void
+    {
+        $this->start('Porch,Stuck');
+        $this->assertSame([503, 'This page can\'t be shown right now. Try again in a minute.'], $this->get('status.example', '/privacy'));
+    }
+
     public function testNoSpellingOfAVisitorsDomainOpensKanboard(): void
     {
         $this->start('Porch');
-        foreach (["status.example\u{3002}", "status.example\u{FF0E}", "status.example\u{FF61}", "status\u{3002}example", "status\u{FF0E}example\u{FF61}:80", "\u{FF53}tatus.example", 'Status.Example..'] as $host) {
-            $known = function_exists('idn_to_ascii') || mb_check_encoding($host, 'ASCII'); // Kanboard's image can't translate names
-            $this->assertStringContainsString($known ? 'Privacy · Sunroom' : 'This address is not written', $this->get($host, '/privacy')[1], $host);
-            $this->assertSame($known ? 404 : 400, $this->get($host, '/login')[0], $host);
+        foreach (['Status.Example..', 'status.example.:80', 'STATUS.EXAMPLE:'] as $host) {
+            $this->assertStringContainsString('Privacy · Sunroom', $this->get($host, '/privacy')[1], $host);
+            $this->assertSame(404, $this->get($host, '/login')[0], $host);
         }
-        foreach (["status.example\u{3002}\u{3002}", "status.example\u{FF1A}80", 'status.example:abc', 'a@status.example', 'status.example, kb.example', 'status.example/', "status.example\u{3002}."] as $host) {
-            $this->assertContains($this->get($host, '/login')[0], [400, 404], $host);
-            $this->assertStringNotContainsString('KANBOARD', $this->get($host, '/jsonrpc.php')[1], $host);
+        // Browsers send the DNS form. In any other script it could mean more than one name.
+        foreach (["status.example\u{3002}", "status\u{FF0E}example\u{FF61}:80", "\u{FF53}tatus.example", "fa\u{DF}.example", "\u{3C2}.example", "\xff.example", "status.example\u{FF1A}80", 'status.example:abc', 'a@status.example', 'status.example, kb.example', 'status.example/'] as $host) {
+            foreach (['/login', '/jsonrpc.php', '/privacy'] as $path) {
+                $this->assertSame([400, 'This address is not written in a way that this server understands.'], $this->get($host, $path), $host . $path);
+            }
         }
         foreach (['kb.example:8080', '127.0.0.1', '[::1]:80', 'my_kanboard', 'localhost'] as $host) {
             $this->assertStringEndsWith('KANBOARD', $this->get($host, '/login')[1], $host);
@@ -189,7 +241,7 @@ final class FrontTest extends TestCase
     private function serve(string $order): void
     {
         $out = ['file', $this->work . '/server.log', 'a'];
-        $this->server = proc_open([PHP_BINARY, '-S', $this->at, __DIR__ . '/fixtures/front.php'], [['file', '/dev/null', 'r'], $out, $out], $pipes, getcwd(), ['WORK' => $this->work, 'ORDER' => $order] + getenv());
+        $this->server = proc_open([PHP_BINARY, ...$this->with, '-S', $this->at, __DIR__ . '/fixtures/front.php'], [['file', '/dev/null', 'r'], $out, $out], $pipes, getcwd(), ['WORK' => $this->work, 'ORDER' => $order] + getenv());
         for ($i = 0; $i < 100 && !@stream_socket_client('tcp://' . $this->at, timeout: 1); $i++) {
             usleep(50000);
         }

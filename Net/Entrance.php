@@ -16,6 +16,8 @@ use Throwable;
 final class Entrance extends Router
 {
     private static bool $asked = false;
+    /** Set once other plugins were loaded for a visitor's domain. */
+    private static ?Container $visited = null;
 
     public function __construct(Container $container, private readonly Router $delegate)
     {
@@ -52,9 +54,10 @@ final class Entrance extends Router
         if (PHP_SAPI === 'cli') {
             return;
         }
-        $host = Domains::plain((string) ($_SERVER['HTTP_HOST'] ?? ''));
-        if (($_SERVER['HTTP_HOST'] ?? '') !== '' && !Domains::isHost($host)) {
-            self::send(Door::unclear()); // it could be a visitor's domain in a spelling we do not know
+        $typed = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        $host = Domains::plain($typed);
+        if ($typed !== '' && (preg_match('/[^\x21-\x7e]/', $typed) === 1 || !Domains::isHost($host))) {
+            self::send(Door::unclear()); // it could mean a visitor's domain, and browsers send the DNS form
         }
         try {
             if ($container['porchDomains']->holder($host) === null) {
@@ -95,21 +98,8 @@ final class Entrance extends Router
      */
     private static function loadOthers(Container $container): void
     {
-        $loading = true;
-        $before = 0;
         $visitor = [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST];
-        header_register_callback(static function () use (&$loading): void {
-            $loading && self::head(Door::broken()); // flush() sends headers at once, whatever is buffered
-        });
-        ob_start(static function (string $said) use (&$loading, &$before): string {
-            if (!$loading) {
-                return substr($said, $before);
-            }
-            headers_sent() || self::head(Door::broken());
-
-            return Door::broken()['body'];
-        }, 0, 0); // nobody can empty or remove this one
-        $level = ob_get_level();
+        Outlet::hold();
         try {
             self::pretend($container['porchSettings']->home());
             self::askAgain($container);
@@ -120,18 +110,12 @@ final class Entrance extends Router
                     $loader->initializePlugin($name);
                 }
             }
+            Outlet::clear() || exit; // it says that the page can't be shown
         } finally {
             [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST] = $visitor;
             self::askAgain($container);
-            while (ob_get_level() > $level && @ob_end_clean()) {
-            }
-            $before = (int) ob_get_length();
-            if (headers_sent()) {
-                exit; // they say that the page can't be shown, and so does the text that is still held back
-            }
-            header_register_callback(static fn () => null); // PHP keeps only the last one, which may be another plugin's
-            $loading = false;
         }
+        self::$visited = $container;
     }
 
     /** Makes this look like a visit to Kanboard's start page. */
@@ -153,18 +137,11 @@ final class Entrance extends Router
     /** @param array{status: int, headers: array<string, string>, body: string} $answer */
     public static function send(array $answer): never
     {
-        self::head($answer);
-        echo $answer['body'];
-        exit;
-    }
-
-    private static function head(array $answer): void
-    {
-        header_remove();
-        http_response_code($answer['status']);
-        foreach ($answer['headers'] as $name => $value) {
-            header($name . ': ' . $value);
+        if (self::$visited !== null) {
+            self::pretend(self::$visited['porchSettings']->home()); // for those who asked to be called at the end
+            self::askAgain(self::$visited);
         }
+        Outlet::send($answer);
     }
 
     public function getPlugin() { return $this->delegate->getPlugin(); }
