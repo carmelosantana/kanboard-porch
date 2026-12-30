@@ -5,7 +5,7 @@
     "author": "Carmelo Santana",
     "license": "MIT",
     "homepage": "https://github.com/carmelosantana/kanboard-porch",
-    "kanboard_version": ">=1.2.47",
+    "kanboard_version": ">=1.2.55",
     "php_version": ">=8.4",
     "requires": [
         {"plugin": "Harbor", "min_version": "2.10.0", "reason": "Its settings kit draws the manager's pages."}

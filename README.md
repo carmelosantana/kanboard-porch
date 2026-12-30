@@ -4,7 +4,7 @@ Public pages for your Kanboard projects, on your own domain. A visitor needs no 
 Kanboard. Porch looks after the address, the domain, the certificate, the visits and the switch. **What is on a page comes
 from another plugin**: [Lookout](https://github.com/carmelosantana/kanboard-lookout) has one for uptime.
 
-Buildless. PHP 8.4 or newer, Kanboard 1.2.47 or newer, SQLite, MariaDB or Postgres.
+Buildless. PHP 8.4 or newer, Kanboard 1.2.55 or newer, SQLite, MariaDB or Postgres.
 
 | Works with | For |
 |---|---|

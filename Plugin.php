@@ -100,6 +100,6 @@ class Plugin extends Base
 
     public function getCompatibleVersion(): string
     {
-        return '>=1.2.47';
+        return '>=1.2.55';
     }
 }

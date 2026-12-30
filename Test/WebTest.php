@@ -98,6 +98,14 @@ final class WebTest extends PorchTestCase
         $this->forbidden(fn () => $this->post('publish', ['page_id' => $mine, 'csrf_token' => 'wrong']));
     }
 
+    /** Before 1.2.55 Kanboard believed the first address in X-Forwarded-For, which the visitor writes. */
+    public function testItAsksForAKanboardThatKnowsWhoItsVisitorIs(): void
+    {
+        $asked = json_decode((string) file_get_contents(__DIR__ . '/../plugin.json'), true)['kanboard_version'];
+        $this->assertSame($asked, (new \Kanboard\Plugin\Porch\Plugin($this->container))->getCompatibleVersion());
+        $this->assertTrue(version_compare(ltrim($asked, '>='), '1.2.55', '>='));
+    }
+
     /** A server may lock settings that Porch needs, and then no page is shown. Test/fpm has the real thing. */
     public function testAnAdministratorHearsWhyNoPageIsShown(): void
     {
