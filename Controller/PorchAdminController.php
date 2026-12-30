@@ -4,6 +4,7 @@ namespace Kanboard\Plugin\Porch\Controller;
 
 use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
+use Kanboard\Plugin\Porch\Net\Outlet;
 
 /** The whole server's switches, its domains and every page on it. Administrators only, and only in the page. */
 final class PorchAdminController extends BaseController
@@ -15,7 +16,7 @@ final class PorchAdminController extends BaseController
         $names = $this->projectModel->getList(false);
         $pages = array_map(fn (array $p): array => $p + ['project' => $names[$p['project_id']] ?? '#' . $p['project_id'], 'address' => $this->porchPages->address($p)], $this->db->table('porch_pages')->notNull('published_at')->asc('title')->findAll());
         $this->response->html($this->helper->layout->config('Porch:admin/index', [
-            'title' => t('Settings') . ' &gt; Porch', 'errors' => $errors, 'open' => $settings->isOpen(), 'agents' => $settings->agents() === 'all', 'home' => $settings->home(),
+            'title' => t('Settings') . ' &gt; Porch', 'errors' => $errors, 'open' => $settings->isOpen(), 'locked' => Outlet::locked(), 'agents' => $settings->agents() === 'all', 'home' => $settings->home(),
             'v' => ($values ?? []) + ['target' => $settings->target() === $settings->home() ? '' : $settings->target()] + $settings->traefik(),
             'ask' => $settings->address() . '/porch/-/ask/' . $settings->key(), 'traefik' => $settings->address() . '/porch/-/traefik/' . $settings->key(),
             'pages' => $pages, 'titles' => array_column($pages, 'title', 'id'), 'domains' => $this->db->table('porch_domains')->notNull('held')->asc('host')->findAll(),

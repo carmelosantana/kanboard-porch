@@ -30,12 +30,6 @@ class Plugin extends Base
         $this->container['porchAgents'] = static fn (Container $c): Closure => static fn (int $user): bool =>
             isset($c['pluginLoader'], $c['pluginLoader']->getPlugins()['Agents']) && (new AgentTable($c))->isAgent($user);
 
-        $router = $this->router;
-        unset($this->container['router']); // another plugin may have used it already, and its own steps are kept
-        $this->container['router'] = new Entrance($this->container, $router);
-        // A plugin loaded after this one can put its own router in our place. Then this is the last moment to answer.
-        $this->dispatcher->addListener('app.bootstrap', fn () => Entrance::receive($this->container), 1000);
-
         if (isset($this->container['api'])) {
             (new Procedures($this->container))->register($this->api->getProcedureHandler());
         }
@@ -57,7 +51,7 @@ class Plugin extends Base
         ]]);
         $this->dispatcher->addListener('app.bootstrap', $this->loadAssets(...), -10); // after Harbor's kit
         $this->dispatcher->addListener('app.bootstrap', fn () => $this->container['porchDomains']->learn(), -10);
-        Entrance::alone($this->container); // last, because it answers with everything above
+        Entrance::receive($this->container); // last, because it answers with everything above
     }
 
     private function loadAssets(): void

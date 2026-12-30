@@ -79,11 +79,12 @@ answer. The right one means that requests for the domain get here, directly or p
 server has to reach its own public address. If it can't, the page still opens on the domain, but keeps its first address
 in links and feeds.
 
-**A domain leads to Porch alone.** Porch answers and ends every request for a proven domain while Kanboard is still
-loading plugins, so another plugin's own addresses and `jsonrpc.php` don't exist there, whichever plugin comes first. Plugins
+**A visitor meets Porch alone.** Porch answers and ends every request for a proven domain, and for `/porch/…` on Kanboard's
+own address, while Kanboard is still loading plugins. So on such a domain another plugin's own addresses and `jsonrpc.php`
+don't exist, whichever plugin comes first, and a page can't find out who asked for it. Plugins
 that load after Porch see a visit to Kanboard's start page instead of the visitor, and what they say while they load is
 thrown away. What stays out of its reach is a plugin that handles requests inside its own `initialize()`: if it loads
-*before* Porch, it can answer on such a domain, and if it loads after, it can still act on a request that it reads behind
+*before* Porch, it can answer in Porch's place, and if it loads after, it can still act on a request that it reads behind
 PHP's variables. Porch throws away what it says then, and what it adds when the request ends, unless it sets out to get
 around that. A plugin that has addresses of its own should answer from the router instead, as Kanboard does.
 
@@ -91,6 +92,10 @@ This holds when a request ends early too, also through a fatal error: the visito
 Two rare cases are left. A plugin that sets headers inside `initialize()` and then runs out of memory there sends them. And
 when a fatal error happens inside an output buffer that a plugin opened itself, a plugin that loaded before Porch can add
 headers as the request ends.
+
+For this Porch turns on PHP's `display_errors` while it makes a page, and puts its own text in place of the error. If the
+server forbids that, for example with `php_admin_flag[display_errors] = off` in a PHP-FPM pool, no public page is shown, and
+Settings → **Public pages** says so. Use `php_flag[display_errors] = off` instead. Kanboard's own image needs no change.
 
 Porch sends its pages past PHP's own output buffers, so `zlib.output_compression` does nothing for them. Let the web server or
 the proxy compress them.

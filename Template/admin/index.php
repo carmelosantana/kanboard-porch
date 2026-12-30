@@ -21,6 +21,7 @@ $button = fn (string $action, string $label, array $fields = []): string => '<fo
 <div class="page-header"><h2><?= t('Public pages') ?></h2></div>
 <div data-slot="settings-page" data-layout="indexed">
     <div data-slot="settings-intro"><p><?= t('Pages that projects show to anyone. Project managers make them. Here you decide for the whole server.') ?></p></div>
+    <?php if ($locked !== []): ?><p class="alert alert-error"><?= e('No public page can be shown. This server\'s PHP settings don\'t let Porch change %s. In the PHP-FPM pool, use php_flag and php_value for them instead of php_admin_flag and php_admin_value.', '<code>' . implode('</code>, <code>', $locked) . '</code>') ?></p><?php endif ?>
     <nav data-slot="settings-index" aria-label="<?= t('Settings sections') ?>"></nav>
     <form method="post" action="<?= $this->url->href('PorchAdminController', 'save', ['plugin' => 'Porch']) ?>" data-settings-form>
         <?= $this->porch->token() ?>

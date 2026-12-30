@@ -150,6 +150,9 @@ final class FrontTest extends TestCase
         foreach (['Porch,Late,Rude', 'Late,Porch,Rude', 'Late,Porch,Pushy', 'Late,Porch,Eager'] as $order) {
             $all[$order . ' ends it'] = [$order, 'status.example', '/privacy?late=1&early=go', $order === 'Late,Porch,Eager' ? 200 : 503];
         }
+        foreach ($all as $name => $one) { // the same page at Kanboard's own address
+            $all["$name at home"] = [$one[0], 'kb.example', '/porch/sunroom' . $one[2]] + $one;
+        }
         foreach (['Porch,Late', 'Late,Porch', 'Late,Stuck,Porch'] as $order) {
             $all[$order . ' jsonrpc'] = [$order, 'status.example', '/jsonrpc.php?late=1', $order === 'Late,Stuck,Porch' ? 503 : 404];
             $all[$order . ' unclear'] = [$order, "fa\u{DF}.example", '/?late=1', $order === 'Late,Stuck,Porch' ? 503 : 400];
@@ -174,6 +177,33 @@ final class FrontTest extends TestCase
         $said = (string) file_get_contents($this->work . '/late.txt');
         str_starts_with($order, 'Porch') || $this->assertStringContainsString('shutdown kb.example', $said); // else it may not be loaded yet
         $this->assertDoesNotMatchRegularExpression('/status|late|fa/', $said);
+    }
+
+    /** What a page says may be shown to the next visitor, at every address it has. */
+    public function testAPageCanNotLearnWhoAsked(): void
+    {
+        foreach (['Porch,Nosy', 'Nosy,Porch'] as $order) {
+            foreach (['status.example' => '/', 'kb.example' => '/porch/sunroom'] as $host => $path) {
+                $this->start($order);
+                [$status, $first] = $this->get($host, $path . '?late=SECRET', "Cookie: KB_SID=SECRET\r\nX-Forwarded-For: 203.0.113.9\r\nUser-Agent: SECRET\r\nAuthorization: Basic U0VDUkVU");
+                $this->assertSame(200, $status, $first);
+                $this->assertStringStartsWith('NOSY', $first);
+                $this->assertDoesNotMatchRegularExpression('/SECRET|U0VDUkVU|203\.0\.113|"(REMOTE_ADDR|REMOTE_PORT)":"(?!0\.0\.0\.0")/', $first, "$order $host");
+                $this->assertSame($first, $this->get($host, $path)[1]);
+                $this->tearDown();
+            }
+        }
+        $this->work = '';
+        $this->server = null;
+    }
+
+    public function testKanboardsOwnPagesAreLeftAsTheyWere(): void
+    {
+        $this->start('Late,Porch,Early');
+        foreach (['/porches', '/login', '/?porch=/porch/sunroom', '/jsonrpc.php/porch/sunroom'] as $path) {
+            $this->assertStringStartsWith('KANBOARD', $this->get('kb.example', $path)[1], $path);
+        }
+        $this->assertSame([200, 'EARLY'], [200, substr($this->get('kb.example', '/login?early=1')[1], 0, 5)]);
     }
 
     public function testABufferThatNobodyCanRemoveEndsInARefusal(): void

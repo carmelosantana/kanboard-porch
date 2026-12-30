@@ -14,6 +14,8 @@ namespace Kanboard\Plugin\Porch\Net;
 final class Outlet
 {
     private const FATAL = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
+    /** Without these a fatal error would not come to our buffer, or not in time. A server can forbid to change them. */
+    private const SETTINGS = ['display_errors' => '1', 'html_errors' => '0', 'ignore_repeated_errors' => '0', 'error_append_string' => ''];
     private static int $level = 0;
     private static bool $over = false;
     /** What our buffer lets through next, once. */
@@ -21,8 +23,12 @@ final class Outlet
     /** @var ?array{status: int, headers: array<string, string>, body: string} */
     private static ?array $answer = null;
 
-    /** From here on nothing gets out. Nobody can remove this buffer. Again after somebody else had a turn. */
-    public static function hold(): void
+    /**
+     * From here on nothing gets out. Nobody can remove this buffer. Again after somebody else had a turn.
+     *
+     * @return list<string> settings that the server does not let us change; then a fatal error could still let others answer
+     */
+    public static function hold(): array
     {
         if (self::$level === 0 || ob_get_level() < self::$level) { // PHP throws all buffers away when memory runs out
             // A buffer below ours, such as PHP's own compression, would keep the headers back after we sent them.
@@ -32,14 +38,40 @@ final class Outlet
             self::$level = ob_get_level();
         }
         if (self::$over) {
-            return;
+            return [];
         }
-        error_reporting(error_reporting() | self::FATAL);
-        foreach (['display_errors' => '1', 'html_errors' => '0', 'ignore_repeated_errors' => '0', 'error_prepend_string' => Door::broken()['body'], 'error_append_string' => ''] as $name => $value) {
-            ini_set($name, $value);
-        }
+        $locked = self::set();
         headers_sent() || self::head();
         header_register_callback(self::head(...)); // PHP keeps only the last one, which may be another plugin's
+
+        return $locked;
+    }
+
+    /** What hold() would say, for an administrator's page. Leaves all as it was. @return list<string> */
+    public static function locked(): array
+    {
+        $before = array_map(ini_get(...), array_combine($names = [...array_keys(self::SETTINGS), 'error_prepend_string', 'error_reporting'], $names));
+        $locked = self::set();
+        foreach ($before as $name => $value) {
+            ini_set($name, (string) $value);
+        }
+
+        return $locked;
+    }
+
+    /** @return list<string> what did not change */
+    private static function set(): array
+    {
+        $locked = [];
+        foreach (self::SETTINGS + ['error_prepend_string' => Door::broken()['body']] as $name => $value) {
+            ini_set($name, $value);
+            $is = (string) ini_get($name);
+            $is === $value || ($value === '0' && in_array(strtolower($is), ['', 'off', 'no', 'false'], true)) || ($value === '1' && in_array(strtolower($is), ['on', 'yes', 'true'], true)) || $locked[] = $name;
+        }
+        error_reporting(error_reporting() | self::FATAL);
+        (error_reporting() & self::FATAL) === self::FATAL || $locked[] = 'error_reporting';
+
+        return $locked;
     }
 
     /** Throws away what was said and the buffers that were opened. False when that does not work any more. */

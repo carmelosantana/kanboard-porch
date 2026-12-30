@@ -98,6 +98,16 @@ final class WebTest extends PorchTestCase
         $this->forbidden(fn () => $this->post('publish', ['page_id' => $mine, 'csrf_token' => 'wrong']));
     }
 
+    /** A server may lock settings that Porch needs, and then no page is shown. Test/fpm has the real thing. */
+    public function testAnAdministratorHearsWhyNoPageIsShown(): void
+    {
+        $before = [ini_get('display_errors'), ini_get('error_prepend_string'), error_reporting()];
+        $this->assertStringNotContainsString('No public page can be shown', $this->ask('PorchAdminController', 'index'));
+        $this->assertSame($before, [ini_get('display_errors'), ini_get('error_prepend_string'), error_reporting()], 'looking changes nothing');
+        $html = $this->container['template']->render('Porch:admin/index', ['locked' => ['display_errors'], 'errors' => [], 'open' => true, 'agents' => true, 'home' => 'kb.example', 'v' => ['target' => '', 'service' => '', 'resolver' => '', 'entry' => ''], 'ask' => '', 'traefik' => '', 'pages' => [], 'titles' => [], 'domains' => []]);
+        $this->assertStringContainsString('don&#039;t let Porch change <code>display_errors</code>', str_replace("don't", 'don&#039;t', $html));
+    }
+
     public function testAnAdministratorDecidesForTheServer(): void
     {
         $id = $this->live($this->project);

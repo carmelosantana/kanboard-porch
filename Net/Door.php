@@ -32,7 +32,7 @@ final class Door extends Base
         $dir = rtrim(str_replace('\\', '/', dirname((string) ($server['SCRIPT_NAME'] ?? '/index.php'))), '/');
         $path = self::path((string) ($server['REQUEST_URI'] ?? '/'), $dir);
         $domain = $this->porchDomains->holder($host);
-        if ($domain === null && $path !== '/porch' && !str_starts_with($path, '/porch/')) {
+        if ($domain === null && !self::isPublic($server)) {
             return null;
         }
         $method = (string) ($server['REQUEST_METHOD'] ?? 'GET');
@@ -42,6 +42,14 @@ final class Door extends Base
         }
 
         return $answer;
+    }
+
+    /** Whether it asks for something below /porch, which is public at every address. */
+    public static function isPublic(array $server): bool
+    {
+        $path = self::path((string) ($server['REQUEST_URI'] ?? '/'), rtrim(str_replace('\\', '/', dirname((string) ($server['SCRIPT_NAME'] ?? '/index.php'))), '/'));
+
+        return $path === '/porch' || str_starts_with($path, '/porch/');
     }
 
     /** The path below Kanboard's folder, also as /index.php/… for servers that do not rewrite. */
