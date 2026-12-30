@@ -3,22 +3,22 @@
 namespace Kanboard\Plugin\Porch\Net;
 
 /**
- * The only way out while Porch answers. Until Porch has sent its answer, whatever anyone says is thrown away, and a request
- * that ends without one says that the page can't be shown. After that, nothing can be added: another plugin may have
- * asked PHP to call it when the request ends.
+ * The only way out while Porch answers. Until Porch has sent its answer, whatever anyone says is thrown away. After that,
+ * nothing can be added: another plugin may have asked PHP to call it when the request ends.
  */
 final class Outlet
 {
-    private static bool $sending = false;
-    private static bool $sent = false;
     private static int $level = 0;
+    private static bool $over = false;
+    /** What our buffer lets through next, once. */
+    private static string $body = '';
     /** @var ?array{status: int, headers: array<string, string>, body: string} */
     private static ?array $answer = null;
 
     /** From here on nothing gets out. Nobody can remove this buffer. */
     public static function hold(): void
     {
-        if (self::$level === 0) {
+        if (self::$level === 0 || ob_get_level() < self::$level) { // PHP throws all buffers away when memory runs out
             // A buffer below ours, such as PHP's own compression, would keep the headers back after we sent them.
             while (ob_get_level() > 0 && @ob_end_clean()) {
             }
@@ -38,34 +38,48 @@ final class Outlet
         return self::$level === 1 && ob_get_level() === 1 && !headers_sent() && ob_flush();
     }
 
-    /** @param array{status: int, headers: array<string, string>, body: string} $answer */
-    public static function send(array $answer): never
+    /**
+     * Sends the answer, headers and body, before this returns. When somebody's buffer is in the way, it says that the page
+     * can't be shown: those headers leave now too, and our buffer lets the text through when PHP closes it.
+     *
+     * @param array{status: int, headers: array<string, string>, body: string} $answer
+     */
+    public static function send(array $answer): void
     {
         self::hold();
-        if (!self::$sent && self::clear()) {
-            self::$answer = $answer;
-            self::$sending = true;
-            self::head();
-            echo $answer['body'];
-            ob_flush();
-            flush(); // now the headers are out too
+        if (self::$over) {
+            return;
         }
-        exit;
+        $free = self::clear();
+        self::$over = true;
+        if (!$free) {
+            $answer = Door::broken();
+            $answer['headers']['Content-Length'] = (string) strlen($answer['body']); // so what the other buffer adds is not part of it
+        }
+        [self::$answer, self::$body] = [$answer, $answer['body']];
+        headers_sent() || self::head();
+        if ($free) {
+            echo ' '; // our buffer puts the body in its place
+            ob_flush();
+        } elseif (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        flush();
     }
 
     private static function pass(string $said, int $phase): string
     {
-        if (self::$sending) {
-            [self::$sending, self::$sent] = [false, true];
+        if (!self::$over) {
+            if (($phase & PHP_OUTPUT_HANDLER_FINAL) === 0) {
+                return '';
+            }
+            headers_sent() || self::head(); // nobody got to answer
 
-            return $said;
+            return Door::broken()['body'];
         }
-        if (self::$sent || ($phase & PHP_OUTPUT_HANDLER_FINAL) === 0) {
-            return '';
-        }
-        headers_sent() || self::head();
+        [$body, self::$body] = [self::$body, ''];
 
-        return Door::broken()['body'];
+        return $body;
     }
 
     /** PHP calls this at the moment when headers leave, too. */

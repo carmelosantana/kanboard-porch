@@ -104,11 +104,9 @@ final class FrontTest extends TestCase
                     $status === 200 && $this->assertStringEndsWith("</html>\n", $body);
                 }
             }
-            if (str_starts_with($order, 'Porch')) {
-                $said = (string) file_get_contents($this->work . '/late.txt');
-                $this->assertStringContainsString('shutdown kb.example', $said);
-                $this->assertDoesNotMatchRegularExpression('/status|old|late/', $said, 'and it does not learn who came');
-            }
+            $said = (string) file_get_contents($this->work . '/late.txt');
+            $this->assertStringContainsString('shutdown kb.example', $said);
+            $this->assertDoesNotMatchRegularExpression('/status|old|late/', $said, 'and it does not learn who came');
             $this->tearDown();
         }
         $this->work = '';
@@ -131,6 +129,41 @@ final class FrontTest extends TestCase
         }
         $this->work = '';
         $this->server = null;
+    }
+
+    /** @return array<string, array{string, string, string, int}> */
+    public static function endings(): array
+    {
+        $all = [];
+        foreach (['Porch,Stuck,Late', 'Porch,Late,Stuck', 'Late,Porch,Stuck', 'Stuck,Porch,Late', 'Late,Stuck,Porch', 'Porch,Late,Broken', 'Late,Porch,Broken', 'Porch,Late,Fatal'] as $order) {
+            $all[$order] = [$order, 'status.example', '/privacy?late=1', 503];
+        }
+        foreach (['Porch,Late,Rude', 'Late,Porch,Rude', 'Late,Porch,Pushy', 'Late,Porch,Eager'] as $order) {
+            $all[$order . ' ends it'] = [$order, 'status.example', '/privacy?late=1&early=go', $order === 'Late,Porch,Eager' ? 200 : 503];
+        }
+        foreach (['Porch,Late', 'Late,Porch', 'Late,Stuck,Porch'] as $order) {
+            $all[$order . ' jsonrpc'] = [$order, 'status.example', '/jsonrpc.php?late=1', $order === 'Late,Stuck,Porch' ? 503 : 404];
+            $all[$order . ' unclear'] = [$order, "fa\u{DF}.example", '/?late=1', $order === 'Late,Stuck,Porch' ? 503 : 400];
+        }
+
+        return $all;
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('endings')]
+    public function testHoweverARequestEndsNobodyAddsToItOrLearnsWhoCame(string $order, string $host, string $path, int $status): void
+    {
+        $this->with = ['-d', 'display_errors=1'];
+        $this->start($order);
+        file_put_contents($this->work . '/late.txt', '');
+        [$got, $body] = $this->get($host, $path, 'Cookie: late=1');
+        $this->assertSame($status, $got, $body);
+        $this->assertDoesNotMatchRegularExpression('/Location|Set-Cookie|X-Late|X-Early/i', implode("\n", $this->headers));
+        $this->assertStringContainsString('Content-Security-Policy', implode("\n", $this->headers));
+        $status === 503 && $this->assertSame('This page can\'t be shown right now. Try again in a minute.', $body);
+        $this->assertDoesNotMatchRegularExpression('/LATE|EARLY|STUCK|KANBOARD|Fatal error/', $body);
+        $said = (string) file_get_contents($this->work . '/late.txt');
+        str_starts_with($order, 'Porch') || $this->assertStringContainsString('shutdown kb.example', $said); // else it may not be loaded yet
+        $this->assertDoesNotMatchRegularExpression('/status|late|fa/', $said);
     }
 
     public function testABufferThatNobodyCanRemoveEndsInARefusal(): void
@@ -253,6 +286,9 @@ final class FrontTest extends TestCase
         $body = (string) file_get_contents('http://' . $this->at . $path, context: stream_context_create(['http' => ['header' => 'Host: ' . $host . ($more === '' ? '' : "\r\n" . $more), 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 10]]));
 
         $this->headers = $http_response_header ?? [];
+        if (preg_match('/^Content-Length: (\d+)/mi', implode("\n", $this->headers), $long) === 1) {
+            $body = substr($body, 0, (int) $long[1]); // as a browser does
+        }
 
         return [(int) explode(' ', $http_response_header[0] ?? '0 0')[1], $body];
     }

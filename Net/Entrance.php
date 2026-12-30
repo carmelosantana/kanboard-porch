@@ -16,7 +16,7 @@ use Throwable;
 final class Entrance extends Router
 {
     private static bool $asked = false;
-    /** Set once other plugins were loaded for a visitor's domain. */
+    /** Set while a request is for a visitor's domain, or may be. */
     private static ?Container $visited = null;
 
     public function __construct(Container $container, private readonly Router $delegate)
@@ -56,15 +56,22 @@ final class Entrance extends Router
         }
         $typed = (string) ($_SERVER['HTTP_HOST'] ?? '');
         $host = Domains::plain($typed);
+        $shown = ini_set('display_errors', '0');
+        self::$visited = $container;
         if ($typed !== '' && (preg_match('/[^\x21-\x7e]/', $typed) === 1 || !Domains::isHost($host))) {
             self::send(Door::unclear()); // it could mean a visitor's domain, and browsers send the DNS form
         }
         try {
             if ($container['porchDomains']->holder($host) === null) {
+                self::$visited = null;
+                ini_set('display_errors', (string) $shown);
+
                 return;
             }
         } catch (Throwable $e) {
             if ($container['porchSettings']->home() === '') {
+                self::$visited = null;
+                ini_set('display_errors', (string) $shown);
                 throw $e;
             }
             self::send(Door::broken()); // it is not Kanboard's own address, and nobody can say whose it is
@@ -76,6 +83,16 @@ final class Entrance extends Router
                 if ($owner !== null && !isset($container['pluginLoader']->getPlugins()[$owner])) {
                     $container['pluginLoader']->initializePlugin($owner); // an administrator gave it this host, and it answers while it loads
                 }
+                $end = static function (): void {
+                    self::finish(Door::broken());
+                };
+                // Somebody else may end the request before Porch has answered. With exit, PHP removes this object before it calls
+                // anyone who asked to be called at the end. After a fatal error, it only calls them, in the order they asked.
+                $last = new class ($end) {
+                    public function __construct(private readonly \Closure $end) {}
+                    public function __destruct() { ($this->end)(); }
+                };
+                register_shutdown_function($end);
                 self::loadOthers($container);
                 $domains->learn(); // what was written down may be from before an administrator changed something
                 if ($domains->owner($host) === null) {
@@ -110,12 +127,11 @@ final class Entrance extends Router
                     $loader->initializePlugin($name);
                 }
             }
-            Outlet::clear() || exit; // it says that the page can't be shown
+            Outlet::clear() || self::send(Door::broken());
         } finally {
             [$_SERVER, $_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST] = $visitor;
             self::askAgain($container);
         }
-        self::$visited = $container;
     }
 
     /** Makes this look like a visit to Kanboard's start page. */
@@ -137,8 +153,20 @@ final class Entrance extends Router
     /** @param array{status: int, headers: array<string, string>, body: string} $answer */
     public static function send(array $answer): never
     {
+        self::finish($answer);
+        exit;
+    }
+
+    /** The one way in which Porch answers. Those who asked to be called at the end don't hear of the visitor. */
+    private static function finish(array $answer): void
+    {
         if (self::$visited !== null) {
-            self::pretend(self::$visited['porchSettings']->home()); // for those who asked to be called at the end
+            try {
+                $home = self::$visited['porchSettings']->home();
+            } catch (Throwable) {
+                $home = '';
+            }
+            self::pretend($home);
             self::askAgain(self::$visited);
         }
         Outlet::send($answer);
